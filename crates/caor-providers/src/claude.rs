@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::Observation;
-use super::binding::send_rpc;
 use super::mcp::worker_ops;
 use super::worker_broker::WorkerBroker;
 use crate::provider_runs::Run;
@@ -318,12 +317,18 @@ impl Config {
         }
 
         let exe_in_sandbox = sandbox_executable(&mut cmd, &self.executable, "claude");
+        if Path::new("/opt/claude-code").is_dir() {
+            cmd.args(["--ro-bind", "/opt/claude-code", "/opt/claude-code"]);
+        }
         mount_agent_bridge(&mut cmd, &self.self_bin, &mcp_sock_path, &grant_file);
 
         cmd.args(["--chdir", "/tmp"])
             .arg(&exe_in_sandbox)
             .args([
                 "-p",
+                "--no-session-persistence",
+                "--input-format",
+                "text",
                 "--output-format",
                 "stream-json",
                 "--verbose",
@@ -465,7 +470,7 @@ impl Invocation {
         }
         self.turn_started = true;
         if let Some(mut stdin) = self.stdin.take() {
-            let _ = send_rpc(&mut stdin, &json!({"type": "user", "text": self.prompt}));
+            let _ = stdin.write_all(self.prompt.as_bytes());
             let _ = stdin.flush();
             drop(stdin);
         }

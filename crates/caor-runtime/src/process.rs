@@ -173,6 +173,9 @@ pub fn probe_version_with_env(
     for dir in extra_dirs {
         sandbox.args(["--dir", dir]);
     }
+    if name == "claude" && Path::new("/opt/claude-code").is_dir() {
+        sandbox.args(["--ro-bind", "/opt/claude-code", "/opt/claude-code"]);
+    }
     sandbox.args(["--setenv", "HOME", SANDBOX_HOME]).args([
         "--setenv",
         "PATH",
