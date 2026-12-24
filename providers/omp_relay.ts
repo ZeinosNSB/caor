@@ -14,7 +14,7 @@ if (!configPath) {
 
 const cfg = JSON.parse(readFileSync(configPath, "utf8"));
 const mode: string = cfg.mode; // "managed_offline" | "authenticated"
-const routeName: string = cfg.route || "9router";
+const routeName: string = cfg.route || "";
 const modelName: string = cfg.model || "default";
 const socketPath: string = cfg.socket_path;
 const auditPath: string = cfg.audit_path;

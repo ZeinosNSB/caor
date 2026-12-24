@@ -85,8 +85,11 @@ impl Config {
 
     pub fn from_runtime(mut spec: RuntimeOmpSpec) -> Result<Self> {
         ensure!(
-            matches!(spec.mode.as_str(), "managed_offline" | "authenticated"),
-            "omp.mode must be 'managed_offline' or 'authenticated'"
+            matches!(
+                spec.mode.as_str(),
+                "managed_offline" | "authenticated" | "native"
+            ),
+            "omp.mode must be 'managed_offline', 'authenticated', or 'native'"
         );
         ensure!(
             (1..=64).contains(&spec.max_requests_per_run),
@@ -129,7 +132,7 @@ impl Config {
                 .context("canonicalize omp.models_yml")?;
             ensure!(canon.is_file(), "omp.models_yml must be a regular file");
             spec.models_yml = Some(canon);
-        } else {
+        } else if spec.mode != "native" {
             ensure!(
                 spec.expected_upstream_url.is_none(),
                 "omp.expected_upstream_url requires authenticated mode"
@@ -145,6 +148,22 @@ impl Config {
             }
             None => resolve_executable(None, "omp")?,
         };
+        if spec.mode == "native" {
+            let bun = spec
+                .bun_executable
+                .clone()
+                .or_else(|| resolve_executable(None, "bun").ok())
+                .unwrap_or_default();
+            let auto_dispatch = spec.auto_dispatch.unwrap_or(false);
+            return Ok(Self {
+                packages: omp,
+                bun,
+                rehearsal: None,
+                runtime: Some(spec),
+                auto_dispatch,
+                pinned_upstream: false,
+            });
+        }
         let bun = resolve_executable(spec.bun_executable.as_deref(), "bun")?;
         let mut cfg = Self::new(&omp, &bun)?;
         cfg.auto_dispatch = spec.auto_dispatch.unwrap_or(spec.mode == "managed_offline");
@@ -234,6 +253,9 @@ impl Config {
             return self.launch_rehearsal(fixture, *authenticated, run);
         }
         if let Some(spec) = &self.runtime {
+            if spec.mode == "native" {
+                return self.launch_native(state, spec, run, engine, fake);
+            }
             return self.launch_managed(state, spec, run, engine, fake);
         }
         let root = tempfile::Builder::new()
@@ -441,6 +463,72 @@ impl Config {
             driver_summary_path: Some(stage.join("omp-summary.json")),
             cli_version: Some(cli_version),
             turn_timeout: Duration::from_secs(if authenticated { 360 } else { 40 }),
+            proof: Arc::default(),
+            grant_id: run.grant_id,
+            attempt_id: run.attempt_id,
+            continuation: false,
+            automatic_supervisor: false,
+            session: None,
+            ready: false,
+            verification_requested: false,
+            verified: false,
+            stop_reason: None,
+            deadline: Instant::now() + Duration::from_secs(26),
+        })
+    }
+
+    fn launch_native(
+        &self,
+        state: &Path,
+        spec: &RuntimeOmpSpec,
+        run: Run,
+        engine: Engine,
+        fake: Arc<FakeProvider>,
+    ) -> Result<Invocation> {
+        let root = tempfile::Builder::new()
+            .prefix("omp-caor-")
+            .tempdir_in(state)?;
+        fs::set_permissions(root.path(), Permissions::from_mode(0o700))?;
+        let fixture = root.path().join("fixture");
+        let work = root.path().join("work");
+        fs::create_dir_all(&fixture)?;
+        fs::create_dir_all(&work)?;
+        let grant_sock = root.path().join("grant.sock");
+        let broker = WorkerBroker::start(
+            &grant_sock,
+            engine,
+            fake,
+            run.token,
+            run.attempt_id,
+            work.clone(),
+            None,
+            vec![],
+        )?;
+        let ext_path = fixture.join("omp.ts");
+        fs::write(&ext_path, include_str!("../../../../providers/omp.ts"))?;
+        fs::write(
+            fixture.join("bridge.json"),
+            serde_json::to_vec(&json!({ "socket": grant_sock }))?,
+        )?;
+        let mut command = Command::new(&self.packages);
+        command.args(["--mode", "rpc", "--no-session", "--no-extensions", "-e"]);
+        command.arg(&ext_path);
+        if let Some(model) = spec.model.as_deref().filter(|m| !m.is_empty()) {
+            command.args(["--model", model]);
+        }
+        command.current_dir(&work);
+        let mut process = OutputProcess::spawn(&mut command, Stdio::piped())?;
+        let input = process.take_stdin();
+        Ok(Invocation {
+            process,
+            input,
+            _bridge: None,
+            _worker_broker: Some(broker),
+            _relay: None,
+            _root: Some(root),
+            driver_summary_path: None,
+            cli_version: None,
+            turn_timeout: Duration::from_secs(spec.session_timeout_secs),
             proof: Arc::default(),
             grant_id: run.grant_id,
             attempt_id: run.attempt_id,
