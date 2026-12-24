@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::{ANTIGRAVITY_REFERENCE_VERSION, CLAUDE_REFERENCE_VERSION, CODEX_REFERENCE_VERSION};
 use caor_engine::protocol::{MAX_COMMAND, ProviderId, read_line};
+use caor_engine::provider_catalog::OMP_REFERENCE_VERSION;
 use caor_runtime::process::{probe_version, resolve_executable};
 
 const BRIDGE: &str = "/probe/caor";
@@ -30,7 +31,11 @@ fn spec(provider: ProviderId) -> Option<Value> {
             "file":"/tmp/mcp_config.json",
             "content":{"mcpServers":{CANARY:{"command":BRIDGE,"args":["mcp-canary"]}}},
         })),
-        ProviderId::Omp => None,
+        ProviderId::Omp => Some(json!({
+            "argv":["--mode","acp","--no-session","--no-extensions"],
+            "config_scope":"acp_session_new",
+            "mcpServers":[{"name":CANARY,"command":BRIDGE,"args":["mcp-canary"],"env":[]}],
+        })),
     }
 }
 
@@ -39,7 +44,7 @@ pub fn preflight(provider: ProviderId, configured: Option<&Path>) -> Result<Valu
         ProviderId::Codex => ("codex", CODEX_REFERENCE_VERSION),
         ProviderId::Antigravity => ("agy", ANTIGRAVITY_REFERENCE_VERSION),
         ProviderId::Claude => ("claude", CLAUDE_REFERENCE_VERSION),
-        ProviderId::Omp => bail!("expected codex, antigravity, or claude"),
+        ProviderId::Omp => ("omp", OMP_REFERENCE_VERSION),
     };
     let invocation = spec(provider).expect("MCP provider has a preflight specification");
     let executable = resolve_executable(configured, name)?;

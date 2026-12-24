@@ -294,7 +294,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         _ => bail!(
-            "usage: caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]\n       caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]\n       caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]\n       caor provider-preflight (codex | antigravity | claude) [STATE_DIR]\n       caor request SOCKET < command.json"
+            "usage: caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]\n       caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]\n       caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]\n       caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]\n       caor request SOCKET < command.json"
         ),
     }
 }

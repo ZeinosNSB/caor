@@ -246,7 +246,11 @@ pub fn provider_preflight(name: &str, state: Option<&Path>) -> Result<Value> {
             ProviderId::Claude,
             raw.claude.and_then(|spec| spec.executable),
         ),
-        _ => anyhow::bail!("expected codex, antigravity, or claude"),
+        "omp" => (
+            ProviderId::Omp,
+            raw.omp.and_then(|spec| spec.omp_executable),
+        ),
+        _ => anyhow::bail!("expected codex, antigravity, claude, or omp"),
     };
     crate::providers::mcp::preflight(provider, configured.as_deref())
 }

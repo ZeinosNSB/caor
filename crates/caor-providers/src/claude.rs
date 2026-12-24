@@ -512,6 +512,15 @@ impl super::ProviderInvocation for Invocation {
     fn reported_model(&self) -> Option<&str> {
         self.reported_model.as_deref()
     }
+    fn bound_scope(&self, db: &rusqlite::Connection) -> Result<bool> {
+        let active: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM agent_grant g LEFT JOIN attempt a ON a.id=g.attempt_id \
+             WHERE g.id=?1 AND g.revoked=0 AND (g.attempt_id IS NULL OR (a.cancel_requested=0 AND a.state NOT IN ('cancelled','failed'))))",
+            [self.grant_id],
+            |r| r.get(0),
+        )?;
+        Ok(active)
+    }
     fn observe(&mut self, stop_requested: bool) -> Result<Observation> {
         Self::observe(self, stop_requested)
     }

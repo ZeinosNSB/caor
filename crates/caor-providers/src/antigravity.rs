@@ -30,7 +30,7 @@ const AGY_DIRECT_PREFIX: &str = "mcp_orchestration_engine_";
 const ACP_VERSION: u64 = 1;
 const MAX_PERMISSION_REQUESTS: usize = 128;
 const MAX_TOOL_CALLS_PER_PROMPT: usize = 128;
-const SUPERVISOR_OPS: &str = "objective.get,role.discover,supervisor.briefing,intervention.ask,task.create,task.assign,race.create,race.status,race.resolve,inbox.list,result.get,objective.propose_completion";
+const SUPERVISOR_OPS: &str = "objective.get,role.discover,supervisor.briefing,intervention.ask,task.create,task.fan_out,task.depend,task.revise,task.assign,task.follow_up,group.status,race.create,race.status,race.resolve,inbox.list,result.get,delegation.get,git.delivery_status,objective.propose_completion";
 
 pub use caor_engine::runtime_specs::RuntimeAntigravitySpec;
 
