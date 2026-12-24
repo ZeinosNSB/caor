@@ -255,11 +255,6 @@ pub fn mcp_canary(scoped: bool) -> Result<()> {
     crate::providers::mcp::canary(scoped)
 }
 
-#[doc(hidden)]
-pub fn managed_omp_driver(host_net: &Path) -> Result<()> {
-    crate::providers::run_omp_driver(host_net)
-}
-
 pub fn mcp_scoped(ops_csv: &str) -> Result<()> {
     crate::providers::mcp::scoped(ops_csv)
 }

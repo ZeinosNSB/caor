@@ -14,11 +14,8 @@ pub mod codex;
 pub mod mcp;
 pub mod omp;
 pub mod omp_acp;
-mod omp_driver;
 pub mod provider_runs;
 mod worker_broker;
-
-pub use omp_driver::run as run_omp_driver;
 
 /// Unified lifecycle observation produced by every provider adapter invocation.
 pub enum Observation {

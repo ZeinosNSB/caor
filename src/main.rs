@@ -14,9 +14,6 @@ fn main() -> Result<()> {
         .try_init();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     match args.as_slice() {
-        [mode, host_net] if mode == "managed-omp-driver" => {
-            service::managed_omp_driver(Path::new(host_net))
-        }
         [mode] if mode == "mcp-canary" => service::mcp_canary(false),
         [mode] if mode == "mcp-scoped-result" => service::mcp_canary(true),
         [mode, ops] if mode == "mcp-scoped" => {
