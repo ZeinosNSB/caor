@@ -370,6 +370,7 @@ impl Config {
             prompt,
             turn_started: false,
             ready_sent: false,
+            scope_verified: false,
             scope_verified_sent: false,
             deadline: Instant::now() + Duration::from_secs(self.spec.turn_timeout_secs),
             closing: None,
@@ -389,6 +390,7 @@ pub struct Invocation {
     prompt: String,
     turn_started: bool,
     ready_sent: bool,
+    scope_verified: bool,
     scope_verified_sent: bool,
     deadline: Instant,
     closing: Option<(Instant, &'static str)>,
@@ -405,6 +407,13 @@ impl Invocation {
                 if let Some(model) = msg["model"].as_str().filter(|m| !m.is_empty()) {
                     self.reported_model = Some(model.to_owned());
                 }
+                if msg["mcp_servers"].as_array().is_some_and(|servers| {
+                    servers
+                        .iter()
+                        .any(|s| s["name"] == CLAUDE_SERVER && s["status"] == "connected")
+                }) {
+                    self.scope_verified = true;
+                }
                 if !self.ready_sent {
                     let sid = msg["session_id"]
                         .as_str()
@@ -414,13 +423,15 @@ impl Invocation {
                     self.ready_sent = true;
                     obs = Some(Observation::Ready(sid));
                 }
-            } else if msg["type"] == "system"
-                && msg["subtype"] == "mcp_connected"
-                && !self.scope_verified_sent
+            } else if msg["type"] == "assistant"
+                && let Some(model) = msg["message"]["model"].as_str().filter(|m| !m.is_empty())
             {
-                self.scope_verified_sent = true;
-                obs = Some(Observation::ScopeVerified);
+                self.reported_model = Some(model.to_owned());
             }
+        }
+        if obs.is_none() && self.ready_sent && self.scope_verified && !self.scope_verified_sent {
+            self.scope_verified_sent = true;
+            obs = Some(Observation::ScopeVerified);
         }
         Ok(obs)
     }
