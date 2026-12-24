@@ -15,15 +15,19 @@ permissions:
   contents: write
 
 jobs:
-  build-linux:
+  build:
     name: Build (${{ matrix.target }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
             artifact_suffix: linux-x86_64
+          - os: macos-15
+            target: aarch64-apple-darwin
+            artifact_suffix: macos-arm64
 
     steps:
       - name: Checkout repository
@@ -63,7 +67,11 @@ jobs:
           cp README.md "dist/${PKG}/"
           cp -r layouts themes mods packaging scripts "dist/${PKG}/"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
-          (cd dist && sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
+          else
+            (cd dist && shasum -a 256 "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")
+          fi
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v4
@@ -76,7 +84,7 @@ jobs:
 
   publish-release:
     name: Publish GitHub Release
-    needs: build-linux
+    needs: build
     runs-on: ubuntu-latest
     steps:
       - name: Download release artifacts

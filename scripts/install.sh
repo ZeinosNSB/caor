@@ -131,15 +131,30 @@ download_release() {
   local os arch suffix base_url archive_name archive_path sums_path
   os="$(uname -s)"
   arch="$(uname -m)"
-  if [[ "${os}" != "Linux" || "${arch}" != "x86_64" ]]; then
-    echo "Prebuilt releases currently support Linux x86_64 only (detected: ${os} ${arch})." >&2
-    exit 1
-  fi
-  suffix="linux-x86_64"
+  case "${os}:${arch}" in
+    Linux:x86_64)
+      suffix="linux-x86_64"
+      ;;
+    Darwin:arm64)
+      suffix="macos-arm64"
+      ;;
+    *)
+      echo "Unsupported platform: ${os} ${arch} (supported: Linux x86_64, macOS arm64)." >&2
+      exit 1
+      ;;
+  esac
 
   command -v curl >/dev/null 2>&1 || { echo "curl is required to download releases." >&2; exit 1; }
   command -v tar >/dev/null 2>&1 || { echo "tar is required to extract releases." >&2; exit 1; }
-  command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is required to verify releases." >&2; exit 1; }
+  local sha_cmd=""
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha_cmd="sha256sum -c -"
+  elif command -v shasum >/dev/null 2>&1; then
+    sha_cmd="shasum -a 256 -c -"
+  else
+    echo "sha256sum or shasum is required to verify releases." >&2
+    exit 1
+  fi
 
   if [[ "${VERSION}" == "latest" ]]; then
     base_url="https://github.com/${REPO}/releases/latest/download"
@@ -162,7 +177,7 @@ download_release() {
   curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${sums_path}"
 
   echo "Verifying SHA256 checksum..."
-  (cd "${TMP_DIR}" && grep " ${archive_name}\$" SHA256SUMS.txt | sha256sum -c -)
+  (cd "${TMP_DIR}" && grep " ${archive_name}\$" SHA256SUMS.txt | ${sha_cmd})
 
   tar -C "${TMP_DIR}" -xzf "${archive_path}"
   install_binary "${TMP_DIR}/caor-${VERSION}-${suffix}/${BIN_NAME}"

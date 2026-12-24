@@ -8,7 +8,7 @@
 
 ## Prerequisites
 
-- **OS**: Linux (`x86_64`) with `git` and `bubblewrap` (`bwrap`).
+- **OS**: Linux (`x86_64`) with `git` and `bubblewrap` (`bwrap`), or macOS Apple Silicon (`arm64`, unsandboxed host mode — experimental until `v0.2.0`).
 - **Agent CLI**: At least one of `codex`, `agy` (`antigravity`), `claude`, or `omp` installed and signed in.
 
 *(No Rust toolchain is required when installing a release binary.)*
@@ -36,13 +36,21 @@ To inspect an individual CLI in detail:
 caor provider-preflight codex        # or: antigravity | claude | omp
 ```
 
-### 3. Start the daemon
+### 3. Start & use the daemon
 
 ```bash
 caor serve ~/.local/share/caor
 ```
 
-To run `caor` as a background user service instead, use [`packaging/systemd/caor.service`](packaging/systemd/caor.service):
+From another terminal (no JSON files needed):
+
+```bash
+caor status
+caor run "Fix failing tests" "All unit tests pass"
+caor objective
+```
+
+To run `caor` as a background user service on Linux instead, use [`packaging/systemd/caor.service`](packaging/systemd/caor.service):
 
 ```bash
 systemctl --user enable --now caor.service
@@ -106,6 +114,9 @@ systemctl --user disable --now caor.service
 
 ```text
 caor doctor [STATE_DIR]
+caor status [STATE_DIR]
+caor objective [STATE_DIR]
+caor run GOAL [CRITERION] [STATE_DIR]
 caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]
 caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]
 caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]
