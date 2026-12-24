@@ -581,7 +581,7 @@ pub fn entries(path: &Path, prefix: Option<&str>) -> Result<Value> {
 pub fn failpoint(point: &str) -> Result<()> {
     ensure!(
         !cfg!(debug_assertions)
-            || std::env::var("ORCH_TEST_STORAGE_FAILURE").as_deref() != Ok(point),
+            || std::env::var("CAOR_TEST_STORAGE_FAILURE").as_deref() != Ok(point),
         "injected storage interruption at {point}"
     );
     Ok(())

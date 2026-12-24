@@ -385,7 +385,7 @@ impl Engine {
         }
         if cfg!(debug_assertions)
             && initialized
-            && std::env::var("ORCH_TEST_MIGRATION_FAILURE").as_deref() == Ok("before_commit")
+            && std::env::var("CAOR_TEST_MIGRATION_FAILURE").as_deref() == Ok("before_commit")
         {
             bail!("injected schema migration interruption before_commit");
         }

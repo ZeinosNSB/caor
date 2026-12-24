@@ -844,8 +844,8 @@ fn serve_scoped_ops(ops: &[&str], fixed_request_id: Option<&str>) -> Result<()> 
     let mut initialized = false;
     let mut counter: u64 = 0;
     // Cache read-only grant and socket path once for the lifetime of this MCP server.
-    let sock_env = std::env::var("ORCH_AGENT_SOCK").ok();
-    let grant_env = match std::env::var_os("ORCH_GRANT_FILE") {
+    let sock_env = std::env::var("CAOR_AGENT_SOCK").ok();
+    let grant_env = match std::env::var_os("CAOR_GRANT_FILE") {
         Some(path) => {
             let mut token = String::new();
             use std::io::Read;
@@ -858,7 +858,7 @@ fn serve_scoped_ops(ops: &[&str], fixed_request_id: Option<&str>) -> Result<()> 
             );
             Some(token)
         }
-        None => std::env::var("ORCH_GRANT").ok(),
+        None => std::env::var("CAOR_GRANT").ok(),
     };
     while let Ok(frame) = read_line(&mut input, MAX_COMMAND) {
         let request: Value = serde_json::from_slice(&frame)?;

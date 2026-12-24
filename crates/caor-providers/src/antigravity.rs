@@ -1021,7 +1021,7 @@ fn allow_once_option(options: &Value) -> Option<&str> {
 }
 
 fn acp_failpoint(point: &str) -> bool {
-    cfg!(debug_assertions) && std::env::var("ORCH_TEST_ACP_FAILURE").as_deref() == Ok(point)
+    cfg!(debug_assertions) && std::env::var("CAOR_TEST_ACP_FAILURE").as_deref() == Ok(point)
 }
 
 fn decode_rpc(line: &[u8]) -> Result<Value> {

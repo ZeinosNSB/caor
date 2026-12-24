@@ -13,8 +13,8 @@ pub const SANDBOX_HOME: &str = "/home/probe";
 pub const SANDBOX_CAOR: &str = "/probe/caor";
 pub const SANDBOX_AGENT_SOCK: &str = "/probe/agent.sock";
 pub const SANDBOX_GRANT_FILE: &str = "/probe/grant";
-pub const ENV_AGENT_SOCK: &str = "ORCH_AGENT_SOCK";
-pub const ENV_GRANT_FILE: &str = "ORCH_GRANT_FILE";
+pub const ENV_AGENT_SOCK: &str = "CAOR_AGENT_SOCK";
+pub const ENV_GRANT_FILE: &str = "CAOR_GRANT_FILE";
 pub const DEFAULT_SANDBOX_PATH: &str = "/usr/bin";
 
 const NETWORK_SYS_PATHS: &[&str] = &[

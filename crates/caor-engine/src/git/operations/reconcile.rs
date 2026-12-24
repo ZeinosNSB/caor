@@ -547,7 +547,7 @@ impl std::fmt::Display for InjectedFailure {
 impl std::error::Error for InjectedFailure {}
 
 pub fn failpoint(point: &'static str) -> Result<()> {
-    if cfg!(debug_assertions) && std::env::var("ORCH_TEST_GIT_FAILURE").as_deref() == Ok(point) {
+    if cfg!(debug_assertions) && std::env::var("CAOR_TEST_GIT_FAILURE").as_deref() == Ok(point) {
         return Err(InjectedFailure(point).into());
     }
     Ok(())

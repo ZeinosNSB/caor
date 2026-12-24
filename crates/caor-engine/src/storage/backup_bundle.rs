@@ -345,7 +345,7 @@ fn publish(stage: &Path, dest: &Path) -> Result<()> {
 // snapshot. Release builds have no pause, and the stage remains private.
 fn test_snapshot_barrier(stage: &Path) -> Result<()> {
     if !cfg!(debug_assertions)
-        || std::env::var("ORCH_TEST_STORAGE_FAILURE").as_deref() != Ok("backup_snapshot_barrier")
+        || std::env::var("CAOR_TEST_STORAGE_FAILURE").as_deref() != Ok("backup_snapshot_barrier")
     {
         return Ok(());
     }

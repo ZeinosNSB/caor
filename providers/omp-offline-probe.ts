@@ -21,7 +21,7 @@ export default function (pi) {
     if (process.pid !== 1 || readlinkSync("/proc/self/ns/net") === probe.host_network
         || readlinkSync("/proc/self/ns/pid") === probe.host_pid
         || process.env.HOME !== "/home/agent"
-        || process.env.ORCH_ISOLATION_CANARY || leakedHandle
+        || process.env.CAOR_ISOLATION_CANARY || leakedHandle
         || probe.hidden.some((path) => existsSync(path))) {
       throw new Error("Offline provider namespace is not isolated");
     }

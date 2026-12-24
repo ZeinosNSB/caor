@@ -462,7 +462,7 @@ pub fn release(root: &Path, expected_generation: &str, reason: &str) -> Result<V
 use std::os::unix::fs::MetadataExt;
 
 fn failpoint(point: &str) -> Result<()> {
-    if cfg!(debug_assertions) && std::env::var("ORCH_TEST_RESTORE_FAILURE").as_deref() == Ok(point)
+    if cfg!(debug_assertions) && std::env::var("CAOR_TEST_RESTORE_FAILURE").as_deref() == Ok(point)
     {
         anyhow::bail!("injected restore interruption at {point}");
     }

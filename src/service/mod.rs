@@ -94,11 +94,11 @@ pub struct RuntimeConfig {
 }
 
 fn load_runtime_config(state: Option<&Path>, omp: Option<(&Path, &Path)>) -> Result<RuntimeConfig> {
-    if let Ok(path) = std::env::var("ORCH_RUNTIME_CONFIG") {
+    if let Ok(path) = std::env::var("CAOR_RUNTIME_CONFIG") {
         let trimmed = path.trim();
         if !trimmed.is_empty() {
             let cfg: RuntimeConfig = serde_json::from_slice(&fs::read(trimmed)?)
-                .with_context(|| format!("parse ORCH_RUNTIME_CONFIG at {trimmed}"))?;
+                .with_context(|| format!("parse CAOR_RUNTIME_CONFIG at {trimmed}"))?;
             return Ok(cfg);
         }
     }

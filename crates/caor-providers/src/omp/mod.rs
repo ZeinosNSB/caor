@@ -422,7 +422,7 @@ impl Config {
                 "PATH",
                 "/runtime:/usr/bin",
                 "--setenv",
-                "ORCH_MANAGED_REHEARSAL",
+                "CAOR_MANAGED_REHEARSAL",
                 "1",
                 "/usr/bin/python3",
                 "/fixture/worker.py",

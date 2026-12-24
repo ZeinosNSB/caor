@@ -515,7 +515,7 @@ impl Invocation {
             .binding
             .submit(Some(thread_id), stdin, &frame, |point| {
                 cfg!(debug_assertions)
-                    && std::env::var("ORCH_TEST_CODEX_FAILURE").as_deref() == Ok(point)
+                    && std::env::var("CAOR_TEST_CODEX_FAILURE").as_deref() == Ok(point)
             })? {
             Submission::ScopeLost => {
                 self.close_control("admission_scope_lost");
