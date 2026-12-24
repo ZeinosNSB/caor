@@ -958,7 +958,12 @@ mod tests {
         assert_eq!(agy["file"], ".gemini/config/mcp_config.json");
         assert_eq!(agy["content"]["mcpServers"][CANARY]["command"], BRIDGE);
         assert_eq!(agy["argv"], json!([]));
-        assert!(spec(ProviderId::Omp).is_none());
+        let claude = spec(ProviderId::Claude).unwrap();
+        assert_eq!(claude["argv"][0], "--strict-mcp-config");
+        assert_eq!(claude["content"]["mcpServers"][CANARY]["command"], BRIDGE);
+        let omp = spec(ProviderId::Omp).unwrap();
+        assert_eq!(omp["config_scope"], "acp_session_new");
+        assert_eq!(omp["mcpServers"][0]["command"], BRIDGE);
     }
 
     #[test]

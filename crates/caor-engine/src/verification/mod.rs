@@ -632,6 +632,62 @@ pub(super) fn require_proof(
     Ok((operation, oid))
 }
 
+#[derive(Serialize)]
+pub struct ReviewCandidate {
+    pub task_id: i64,
+    pub task_rev: i64,
+    pub attempt_id: i64,
+    pub report_id: i64,
+    pub candidate_oid: String,
+    pub base_oid: String,
+    pub operation_id: String,
+    pub generation: String,
+    pub scope: crate::worker_roles::RoleScope,
+    #[serde(skip)]
+    pub policy_revision: i64,
+}
+
+pub fn review_candidate(db: &Connection, attempt: i64) -> Result<Option<ReviewCandidate>> {
+    let Some((mut item,scope))=db.query_row(
+        "SELECT s.task_id,s.task_rev,s.attempt_id,b.report_id,s.commit_oid,s.base_oid,s.operation_id,s.generation,u.policy_revision,ar.scope
+         FROM automation_review_assignment b JOIN verification_seal s USING(operation_id)
+         JOIN automation_task_revision ar ON ar.task_id=s.task_id AND ar.task_rev=s.task_rev
+         JOIN automation_run u ON u.id=ar.run_id WHERE b.reviewer_attempt=?1",
+        [attempt],|r|Ok((ReviewCandidate{task_id:r.get(0)?,task_rev:r.get(1)?,attempt_id:r.get(2)?,
+            report_id:r.get(3)?,candidate_oid:r.get(4)?,base_oid:r.get(5)?,operation_id:r.get(6)?,
+            generation:r.get(7)?,policy_revision:r.get(8)?,scope:crate::worker_roles::RoleScope::ReadOnly},r.get::<_,String>(9)?))).optional()? else {return Ok(None)};
+    item.scope = serde_json::from_str(&scope)?;
+    Ok(Some(item))
+}
+
+pub fn check_review(db: &Connection, root: &Path, attempt: i64, grant: Option<i64>) -> Result<()> {
+    let proof=db.query_row(
+        "SELECT v.operation_id,e.artifact_sha256,e.artifact_bytes FROM automation_review_assignment b
+         JOIN attempt a ON a.id=b.reviewer_attempt AND a.scope_kind='read_only' AND a.cancel_requested=0
+         JOIN automation_verified_candidate v ON v.reviewer_task=a.task_id AND v.reviewer_rev=a.task_rev
+           AND v.report_id=b.report_id AND v.operation_id=b.operation_id
+         JOIN verification_evidence e ON e.operation_id=b.operation_id
+         JOIN attempt_identity i ON i.attempt_id=a.id AND i.origin_generation=v.generation
+         WHERE a.id=?1 AND NOT EXISTS(SELECT 1 FROM attempt n WHERE n.task_id=a.task_id AND n.id>a.id)
+           AND ((?2 IS NULL AND a.state='queued') OR (a.state='active' AND EXISTS(
+               SELECT 1 FROM agent_grant g JOIN provider_run p ON p.grant_id=g.id
+               JOIN run_identity ri ON ri.run_id=p.id AND ri.origin_generation=v.generation
+               JOIN provider_session ps ON ps.grant_id=g.id AND ps.provider=p.provider AND ps.profile_revision=p.profile_revision
+               WHERE g.id=?2 AND g.attempt_id=a.id AND g.revoked=0 AND p.provider='omp' AND p.state='ready')))",
+        params![attempt,grant],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,u32>(2)?))).optional()?;
+    let Some((op, sha, size)) = proof else {
+        return reject(
+            "STALE_ATTEMPT",
+            "review requires the current verified candidate and assignment",
+        );
+    };
+    require(
+        load(root, &op, &sha, size as usize).is_ok(),
+        "VERIFICATION_FAILED",
+        "review evidence is missing or corrupt",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -919,60 +975,4 @@ mod tests {
         });
         assert!(!is_awaiting_verification(&ro_status));
     }
-}
-
-#[derive(Serialize)]
-pub struct ReviewCandidate {
-    pub task_id: i64,
-    pub task_rev: i64,
-    pub attempt_id: i64,
-    pub report_id: i64,
-    pub candidate_oid: String,
-    pub base_oid: String,
-    pub operation_id: String,
-    pub generation: String,
-    pub scope: crate::worker_roles::RoleScope,
-    #[serde(skip)]
-    pub policy_revision: i64,
-}
-
-pub fn review_candidate(db: &Connection, attempt: i64) -> Result<Option<ReviewCandidate>> {
-    let Some((mut item,scope))=db.query_row(
-        "SELECT s.task_id,s.task_rev,s.attempt_id,b.report_id,s.commit_oid,s.base_oid,s.operation_id,s.generation,u.policy_revision,ar.scope
-         FROM automation_review_assignment b JOIN verification_seal s USING(operation_id)
-         JOIN automation_task_revision ar ON ar.task_id=s.task_id AND ar.task_rev=s.task_rev
-         JOIN automation_run u ON u.id=ar.run_id WHERE b.reviewer_attempt=?1",
-        [attempt],|r|Ok((ReviewCandidate{task_id:r.get(0)?,task_rev:r.get(1)?,attempt_id:r.get(2)?,
-            report_id:r.get(3)?,candidate_oid:r.get(4)?,base_oid:r.get(5)?,operation_id:r.get(6)?,
-            generation:r.get(7)?,policy_revision:r.get(8)?,scope:crate::worker_roles::RoleScope::ReadOnly},r.get::<_,String>(9)?))).optional()? else {return Ok(None)};
-    item.scope = serde_json::from_str(&scope)?;
-    Ok(Some(item))
-}
-
-pub fn check_review(db: &Connection, root: &Path, attempt: i64, grant: Option<i64>) -> Result<()> {
-    let proof=db.query_row(
-        "SELECT v.operation_id,e.artifact_sha256,e.artifact_bytes FROM automation_review_assignment b
-         JOIN attempt a ON a.id=b.reviewer_attempt AND a.scope_kind='read_only' AND a.cancel_requested=0
-         JOIN automation_verified_candidate v ON v.reviewer_task=a.task_id AND v.reviewer_rev=a.task_rev
-           AND v.report_id=b.report_id AND v.operation_id=b.operation_id
-         JOIN verification_evidence e ON e.operation_id=b.operation_id
-         JOIN attempt_identity i ON i.attempt_id=a.id AND i.origin_generation=v.generation
-         WHERE a.id=?1 AND NOT EXISTS(SELECT 1 FROM attempt n WHERE n.task_id=a.task_id AND n.id>a.id)
-           AND ((?2 IS NULL AND a.state='queued') OR (a.state='active' AND EXISTS(
-               SELECT 1 FROM agent_grant g JOIN provider_run p ON p.grant_id=g.id
-               JOIN run_identity ri ON ri.run_id=p.id AND ri.origin_generation=v.generation
-               JOIN provider_session ps ON ps.grant_id=g.id AND ps.provider=p.provider AND ps.profile_revision=p.profile_revision
-               WHERE g.id=?2 AND g.attempt_id=a.id AND g.revoked=0 AND p.provider='omp' AND p.state='ready')))",
-        params![attempt,grant],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,u32>(2)?))).optional()?;
-    let Some((op, sha, size)) = proof else {
-        return reject(
-            "STALE_ATTEMPT",
-            "review requires the current verified candidate and assignment",
-        );
-    };
-    require(
-        load(root, &op, &sha, size as usize).is_ok(),
-        "VERIFICATION_FAILED",
-        "review evidence is missing or corrupt",
-    )
 }
