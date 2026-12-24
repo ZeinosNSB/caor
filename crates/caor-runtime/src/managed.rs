@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 pub fn seal_child_handles(command: &mut Command) {
     unsafe {
         command.pre_exec(|| {
+            #[cfg(target_os = "linux")]
             if libc::syscall(
                 libc::SYS_close_range,
                 3u32,
@@ -21,6 +22,23 @@ pub fn seal_child_handles(command: &mut Command) {
             ) == -1
             {
                 return Err(io::Error::last_os_error());
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let mut nofile = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
+                };
+                if libc::getrlimit(libc::RLIMIT_NOFILE, &mut nofile) != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                let max_fd = nofile.rlim_cur.min(4096) as libc::c_int;
+                for fd in 3..max_fd {
+                    let flags = libc::fcntl(fd, libc::F_GETFD);
+                    if flags != -1 && flags & libc::FD_CLOEXEC == 0 {
+                        let _ = libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+                    }
+                }
             }
             let limit = libc::rlimit {
                 rlim_cur: 0,

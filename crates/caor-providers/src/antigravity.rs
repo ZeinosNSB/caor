@@ -20,8 +20,8 @@ use crate::provider_runs::Run;
 use caor_engine::engine::{Engine, FakeProvider};
 use caor_runtime::managed::{AfterProviderSpawn, OutputProcess};
 use caor_runtime::process::{
-    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, LaunchBuilder, SANDBOX_HOME,
-    probe_version, resolve_executable,
+    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, LaunchBuilder, probe_version,
+    resolve_executable,
 };
 
 const AGY_SERVER: &str = "orchestration_engine";
@@ -309,8 +309,7 @@ impl Config {
         )?;
 
         builder
-            .bind(&home, SANDBOX_HOME)
-            .env("HOME", SANDBOX_HOME)
+            .bind_home(&home)
             .env("PATH", DEFAULT_SANDBOX_PATH)
             .chdir("/tmp");
         if let Some(ref token_path) = self.spec.auth_token_path

@@ -254,13 +254,31 @@ impl Config {
             LaunchBuilder::offline()
         };
 
+        #[cfg(not(target_os = "macos"))]
         builder
             .dir(SANDBOX_HOME)
             .dir("/home/probe/.codex")
             .env("HOME", SANDBOX_HOME)
-            .env("CODEX_HOME", "/home/probe/.codex")
-            .env("PATH", DEFAULT_SANDBOX_PATH)
-            .chdir("/tmp");
+            .env("CODEX_HOME", "/home/probe/.codex");
+        #[cfg(target_os = "macos")]
+        {
+            let host_codex_home = root.path().join(".codex");
+            std::fs::create_dir_all(&host_codex_home)?;
+            if mode != Mode::Offline {
+                if let Some(ref auth) = self.spec.auth_json {
+                    let _ = std::fs::copy(auth, host_codex_home.join("auth.json"));
+                }
+                if let Some(ref cfg) = self.spec.config_toml
+                    && cfg.is_file()
+                {
+                    let _ = std::fs::copy(cfg, host_codex_home.join("config.toml"));
+                }
+            }
+            builder
+                .bind_home(root.path())
+                .env("CODEX_HOME", host_codex_home.to_string_lossy().into_owned());
+        }
+        builder.env("PATH", DEFAULT_SANDBOX_PATH).chdir("/tmp");
         let bridge = builder.agent_bridge(&self.self_bin, &mcp_socket, &grant_file);
         let exe_in_sandbox = builder.executable(&self.executable, "codex");
         let mut cmd = builder.into_command(&exe_in_sandbox);

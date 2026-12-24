@@ -51,7 +51,7 @@ pub fn call(socket: &Path, line: &[u8]) -> Result<Value> {
 
 fn private_dir(path: &Path) -> Result<PathBuf> {
     let info = fs::symlink_metadata(path)?;
-    let uid = fs::metadata("/proc/self")?.uid();
+    let uid = caor_runtime::sys::effective_uid();
     ensure!(
         info.is_dir() && info.uid() == uid && info.permissions().mode() & 0o777 == 0o700,
         "use a real, current-user directory with mode 0700"
@@ -721,7 +721,7 @@ fn consume_app_spool(
     };
     let meta = file.metadata()?;
     if !meta.is_file()
-        || meta.uid() != fs::metadata("/proc/self")?.uid()
+        || meta.uid() != caor_runtime::sys::effective_uid()
         || meta.permissions().mode() & 0o022 != 0
         || meta.len() > MAX_COMMAND as u64
     {

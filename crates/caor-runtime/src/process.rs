@@ -53,10 +53,15 @@ pub struct AgentBridgePaths {
 }
 
 pub struct LaunchBuilder {
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     network: bool,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     extra_sys_paths: Vec<String>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     dirs: Vec<String>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     binds: Vec<(PathBuf, PathBuf)>,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     ro_binds: Vec<(PathBuf, PathBuf)>,
     envs: Vec<(String, String)>,
     chdir: Option<String>,
@@ -105,6 +110,35 @@ impl LaunchBuilder {
     pub fn env(&mut self, key: impl Into<String>, value: impl Into<String>) -> &mut Self {
         self.envs.push((key.into(), value.into()));
         self
+    }
+
+    pub fn bind_home(&mut self, host_home: &Path) -> &mut Self {
+        #[cfg(target_os = "macos")]
+        {
+            self.env("HOME", host_home.to_string_lossy().into_owned())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.bind(host_home, SANDBOX_HOME).env("HOME", SANDBOX_HOME)
+        }
+    }
+
+    pub fn ro_bind_env(
+        &mut self,
+        env_key: impl Into<String>,
+        host_src: &Path,
+        sandbox_dst: &str,
+    ) -> &mut Self {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = sandbox_dst;
+            self.env(env_key, host_src.to_string_lossy().into_owned())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.ro_bind(host_src, sandbox_dst)
+                .env(env_key, sandbox_dst)
+        }
     }
 
     pub fn chdir(&mut self, path: impl Into<String>) -> &mut Self {
@@ -379,9 +413,11 @@ pub fn probe_version_with_env(
     if name == "claude" && Path::new("/opt/claude-code").is_dir() {
         builder.ro_bind("/opt/claude-code", "/opt/claude-code");
     }
-    builder
-        .env("HOME", SANDBOX_HOME)
-        .env("PATH", DEFAULT_SANDBOX_PATH);
+    #[cfg(not(target_os = "macos"))]
+    builder.env("HOME", SANDBOX_HOME);
+    #[cfg(target_os = "macos")]
+    builder.env("HOME", "/tmp");
+    builder.env("PATH", DEFAULT_SANDBOX_PATH);
     for (key, value) in extra_env {
         builder.env(*key, *value);
     }

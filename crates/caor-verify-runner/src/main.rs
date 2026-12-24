@@ -84,8 +84,22 @@ fn same_tree(source: &Path, target: &Path) -> io::Result<bool> {
 
 fn check(argv: &[OsString]) -> io::Result<i32> {
     let (program, args) = argv.split_first().ok_or(io::ErrorKind::InvalidInput)?;
-    let input = Path::new(INPUT);
-    let candidate = Path::new(CANDIDATE);
+    #[cfg(target_os = "linux")]
+    let (input_buf, candidate_buf) = (
+        std::path::PathBuf::from(INPUT),
+        std::path::PathBuf::from(CANDIDATE),
+    );
+    #[cfg(not(target_os = "linux"))]
+    let (input_buf, candidate_buf) = (
+        std::env::var_os("CAOR_VERIFY_INPUT")
+            .map(std::path::PathBuf::from)
+            .ok_or(io::ErrorKind::InvalidInput)?,
+        std::env::var_os("CAOR_VERIFY_CANDIDATE")
+            .map(std::path::PathBuf::from)
+            .ok_or(io::ErrorKind::InvalidInput)?,
+    );
+    let input = input_buf.as_path();
+    let candidate = candidate_buf.as_path();
     copy_tree(input, candidate)?;
     let status = Command::new(program)
         .args(args)

@@ -300,8 +300,7 @@ impl Config {
         #[cfg(not(target_os = "macos"))]
         let mcp_config_arg = "/tmp/mcp_config.json".to_owned();
         builder
-            .bind(&home, SANDBOX_HOME)
-            .env("HOME", SANDBOX_HOME)
+            .bind_home(&home)
             .env("PATH", DEFAULT_SANDBOX_PATH)
             .ro_bind(&mcp_config_path, "/tmp/mcp_config.json")
             .chdir("/tmp");
@@ -310,9 +309,7 @@ impl Config {
             && let Some(ref cfg_dir) = self.spec.config_dir
         {
             let target_dir = format!("{SANDBOX_HOME}/.claude");
-            builder
-                .ro_bind(cfg_dir, &target_dir)
-                .env("CLAUDE_CONFIG_DIR", target_dir);
+            builder.ro_bind_env("CLAUDE_CONFIG_DIR", cfg_dir, &target_dir);
         }
 
         let exe_in_sandbox = builder.executable(&self.executable, "claude");

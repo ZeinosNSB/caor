@@ -194,6 +194,7 @@ pub fn run(
         fs::create_dir_all(&tmp)?;
         fs::create_dir_all(&cache)?;
         let mut command = Command::new(wrapper.as_os_str());
+        let candidate_dir = scratch.path().join("candidate");
         command
             .env_clear()
             .env("PATH", crate::process::DEFAULT_HOST_PATH)
@@ -203,13 +204,14 @@ pub fn run(
             .env("XDG_CACHE_HOME", &cache)
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .env("TZ", "UTC")
+            .env("CAOR_VERIFY_INPUT", input)
+            .env("CAOR_VERIFY_CANDIDATE", &candidate_dir)
             .current_dir(scratch.path())
             .arg("host-unsandboxed-macos-v1")
             .args(argv)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let _ = input;
         (command, scratch)
     };
     crate::managed::seal_child_handles(&mut command);

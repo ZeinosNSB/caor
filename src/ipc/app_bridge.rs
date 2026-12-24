@@ -278,7 +278,10 @@ pub(crate) fn run(home: &Path, id: &str, action: Action) -> Result<()> {
     let reading = matches!(action, Action::Queue { .. } | Action::Inspect(..));
     ensure!(valid_id(id), "invalid request ID");
     let directory = owned_directory(home)?;
+    #[cfg(target_os = "linux")]
     let pinned = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+    #[cfg(target_os = "macos")]
+    let pinned = PathBuf::from(format!("/dev/fd/{}", directory.as_raw_fd()));
     let result = (|| {
         let binding: Binding =
             serde_json::from_slice(&private_bytes(&pinned.join(ENDPOINT), 4096)?)?;
