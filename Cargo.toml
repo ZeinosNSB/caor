@@ -15,6 +15,13 @@ version = "0.1.2"
 edition = "2024"
 rust-version = "1.89"
 publish = false
+description = "Local SQLite-backed orchestration daemon and CLI for coding agents"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/ZeinosNSB/caor"
+homepage = "https://github.com/ZeinosNSB/caor"
+readme = "README.md"
+keywords = ["agents", "orchestration", "cli", "mcp", "acp"]
+categories = ["command-line-utilities", "development-tools"]
 
 [workspace.dependencies]
 anyhow = "1"
@@ -49,6 +56,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+description.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [dependencies]
 anyhow.workspace = true

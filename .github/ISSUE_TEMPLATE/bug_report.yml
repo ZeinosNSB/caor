@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a bug or unexpected behavior in CAOR
+labels: [bug]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `caor ...`
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - CAOR version:
+        - OS / kernel:
+        - Provider CLI & version (codex / antigravity / claude / omp):
+    validations:
+      required: true
