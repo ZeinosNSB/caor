@@ -1,0 +1,78 @@
+[workspace]
+resolver = "3"
+members = [
+    ".",
+    "crates/caor-engine",
+    "crates/caor-protocol",
+    "crates/caor-providers",
+    "crates/caor-runtime",
+    "crates/caor-verify-runner",
+]
+default-members = ["."]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+caor-engine = { path = "crates/caor-engine" }
+caor-protocol = { path = "crates/caor-protocol" }
+caor-providers = { path = "crates/caor-providers" }
+caor-runtime = { path = "crates/caor-runtime" }
+libc = "0.2"
+rusqlite = { version = "0.39", features = ["bundled", "cache"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10.6"
+sha2 = "0.10.9"
+tempfile = "3"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
+ureq = "3"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+todo = "deny"
+dbg_macro = "deny"
+manual_let_else = "warn"
+
+[package]
+name = "caor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+caor-engine.workspace = true
+caor-protocol.workspace = true
+caor-providers.workspace = true
+caor-runtime.workspace = true
+libc.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = "none"

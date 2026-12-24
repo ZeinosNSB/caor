@@ -1,0 +1,15 @@
+[Unit]
+Description=Herdr Multi-Provider Orchestration ADE Engine
+After=default.target
+
+[Service]
+Type=simple
+EnvironmentFile=-%h/.config/caor/env
+ExecStart=%h/.local/bin/caor serve-ade %S/caor
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

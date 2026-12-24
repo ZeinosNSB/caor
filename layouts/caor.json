@@ -1,0 +1,34 @@
+{
+  "id": "caor-workspace",
+  "type": "row",
+  "divider": { "width": 1, "color": "border" },
+  "children": [
+    {
+      "id": "caor-terminal-column",
+      "type": "column",
+      "children": [
+        {
+          "id": "caor-terminal-tabs",
+          "type": "block",
+          "size": { "px": 38 },
+          "resizable": false,
+          "background": "#17191c",
+          "content": { "mod": "terminals-bar" }
+        },
+        {
+          "id": "caor-terminal",
+          "type": "block",
+          "content": { "tab": "active" }
+        }
+      ]
+    },
+    {
+      "id": "caor-operator-panel",
+      "type": "block",
+      "size": { "px": 440 },
+      "min": 340,
+      "max": 620,
+      "content": { "mod": "caor" }
+    }
+  ]
+}

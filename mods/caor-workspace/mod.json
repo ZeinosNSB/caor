@@ -1,0 +1,158 @@
+{
+  "title": "CAOR Orchestration",
+  "place": "none",
+  "palette": [
+    {
+      "title": "CAOR: Open Objective",
+      "command": "caor-workspace.go_objectives"
+    },
+    {
+      "title": "CAOR: Open Agents",
+      "command": "caor-workspace.go_agents"
+    },
+    {
+      "title": "CAOR: Open Tasks",
+      "command": "caor-workspace.go_tasks"
+    },
+    {
+      "title": "CAOR: Open Inbox",
+      "command": "caor-workspace.go_inbox"
+    },
+    {
+      "title": "CAOR: Open Activity",
+      "command": "caor-workspace.go_activity"
+    },
+    {
+      "title": "CAOR: Open Delivery",
+      "command": "caor-workspace.go_delivery"
+    },
+    {
+      "title": "CAOR: Open Settings",
+      "command": "caor-workspace.go_settings"
+    },
+    {
+      "title": "CAOR: Open Herdr terminals",
+      "command": "caor-workspace.go_terminals"
+    },
+    {
+      "title": "Open selected Operator task details",
+      "command": "caor-workspace.open_detail"
+    },
+    {
+      "title": "Details: Accept opened report",
+      "command": "caor-workspace.detail_accept"
+    },
+    {
+      "title": "Details: Cancel opened attempt",
+      "command": "caor-workspace.detail_cancel"
+    },
+    {
+      "title": "Focus Supervisor terminal",
+      "command": "caor-workspace.supervisor"
+    },
+    {
+      "title": "Focus Worker terminal",
+      "command": "caor-workspace.worker"
+    },
+    {
+      "title": "Toggle scheduler pause",
+      "command": "caor-workspace.toggle_pause"
+    },
+    {
+      "title": "Tab: Workspace",
+      "command": "caor-workspace.tab_workspace"
+    },
+    {
+      "title": "Tab: Profiles",
+      "command": "caor-workspace.tab_profiles"
+    },
+    {
+      "title": "Tab: Agents & Tasks",
+      "command": "caor-workspace.tab_agents"
+    },
+    {
+      "title": "Tab: Review & Delivery",
+      "command": "caor-workspace.tab_delivery"
+    },
+    {
+      "title": "Select next task",
+      "command": "caor-workspace.next_task"
+    },
+    {
+      "title": "Select previous task",
+      "command": "caor-workspace.prev_task"
+    },
+    {
+      "title": "Workspace: Switch objective template",
+      "command": "caor-workspace.toggle_mode"
+    },
+    {
+      "title": "Workspace: Paste objective goal",
+      "command": "caor-workspace.paste_objective_goal"
+    },
+    {
+      "title": "Workspace: Paste acceptance criterion",
+      "command": "caor-workspace.paste_objective_criterion"
+    },
+    {
+      "title": "Workspace: Submit objective",
+      "command": "caor-workspace.submit_objective"
+    },
+    {
+      "title": "Workspace: Increase worker capacity",
+      "command": "caor-workspace.capacity_inc"
+    },
+    {
+      "title": "Workspace: Decrease worker capacity",
+      "command": "caor-workspace.capacity_dec"
+    },
+    {
+      "title": "Profiles: Cycle Supervisor profile",
+      "command": "caor-workspace.cycle_sup_profile"
+    },
+    {
+      "title": "Profiles: Cycle Worker profile",
+      "command": "caor-workspace.cycle_worker_profile"
+    },
+    {
+      "title": "Profiles: Review selected Worker launch",
+      "command": "caor-workspace.review_worker_launch"
+    },
+    {
+      "title": "Profiles: Confirm reviewed Worker launch",
+      "command": "caor-workspace.confirm_worker_launch"
+    },
+    {
+      "title": "Agents: Cancel selected attempt",
+      "command": "caor-workspace.cancel_attempt"
+    },
+    {
+      "title": "Delivery: Accept selected report",
+      "command": "caor-workspace.accept_report"
+    },
+    {
+      "title": "Delivery: Toggle shared/attempt target ref",
+      "command": "caor-workspace.toggle_target_ref"
+    },
+    {
+      "title": "Delivery: Preview selected worktree",
+      "command": "caor-workspace.preview_delivery"
+    },
+    {
+      "title": "Delivery: Combine & verify non-FF delivery",
+      "command": "caor-workspace.combine_delivery"
+    },
+    {
+      "title": "Delivery: Approve & apply previewed ref",
+      "command": "caor-workspace.apply_delivery"
+    },
+    {
+      "title": "Delivery: Reconcile uncertain delivery",
+      "command": "caor-workspace.reconcile_delivery"
+    },
+    {
+      "title": "Delivery: Cleanup eligible worktree",
+      "command": "caor-workspace.cleanup_worktree"
+    }
+  ]
+}
