@@ -90,7 +90,7 @@ pub(super) fn publish(
     view["objective_open"] = json!(view["objective"].is_object());
     let mut file = tempfile::NamedTempFile::new_in(app_home)?;
     serde_json::to_writer(file.as_file_mut(), &view)?;
-    file.persist(app_home.join("p1-projection.json"))?;
+    file.persist(app_home.join("caor-projection.json"))?;
     Ok(())
 }
 

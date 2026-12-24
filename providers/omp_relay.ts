@@ -230,16 +230,16 @@ function mockCompletion(messages: any[]): string {
   });
   let choice: unknown;
   if (step === 0) {
-    choice = { role: "assistant", tool_calls: [{ index: 0, id: callId(0), type: "function", function: { name: "e1_worker_inbox", arguments: JSON.stringify({ after_seq: 0, limit: 1 }) } }] };
+    choice = { role: "assistant", tool_calls: [{ index: 0, id: callId(0), type: "function", function: { name: "worker_inbox", arguments: JSON.stringify({ after_seq: 0, limit: 1 }) } }] };
   } else if (step === 1) {
     const attemptId = parsed[0]?.result?.items?.[0]?.attempt_id ?? 1;
-    choice = { role: "assistant", tool_calls: [{ index: 0, id: callId(1), type: "function", function: { name: "e1_assignment_read", arguments: JSON.stringify({ attempt_id: attemptId }) } }] };
+    choice = { role: "assistant", tool_calls: [{ index: 0, id: callId(1), type: "function", function: { name: "assignment_read", arguments: JSON.stringify({ attempt_id: attemptId }) } }] };
   } else if (step === 2) {
     const messageId = parsed[0]?.result?.items?.[0]?.message_id ?? 1;
-    choice = { role: "assistant", tool_calls: [{ index: 0, id: callId(2), type: "function", function: { name: "e1_assignment_ack", arguments: JSON.stringify({ message_id: messageId }) } }] };
+    choice = { role: "assistant", tool_calls: [{ index: 0, id: callId(2), type: "function", function: { name: "assignment_ack", arguments: JSON.stringify({ message_id: messageId }) } }] };
   } else if (step === 3) {
     const assign = parsed[1]?.result ?? {};
-    choice = { role: "assistant", tool_calls: [{ index: 0, id: callId(3), type: "function", function: { name: "e1_report_submit", arguments: JSON.stringify({ attempt_id: assign.attempt_id, task_id: assign.task_id, task_rev: assign.task_rev, kind: "final", summary: "Offline production runtime report verified." }) } }] };
+    choice = { role: "assistant", tool_calls: [{ index: 0, id: callId(3), type: "function", function: { name: "report_submit", arguments: JSON.stringify({ attempt_id: assign.attempt_id, task_id: assign.task_id, task_rev: assign.task_rev, kind: "final", summary: "Offline production runtime report verified." }) } }] };
   } else {
     choice = { role: "assistant", content: "Completed assigned task." };
   }

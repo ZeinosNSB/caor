@@ -669,14 +669,14 @@ impl Config {
             if reviewer {
                 tools.push(json!({"op":"candidate.inspect","name":"candidate_inspect"}));
             } else {
-                tools.push(json!({"op": "repo.read", "name": "p3_repo_read"}));
+                tools.push(json!({"op": "repo.read", "name": "repo_read"}));
             }
             if writable_worktree.is_some() {
-                tools.push(json!({"op": "worktree.write", "name": "p3_worktree_write"}));
-                tools.push(json!({"op": "worktree.test", "name": "p3_worktree_test"}));
-                tools.push(json!({"op": "git.candidate_commit", "name": "p3_candidate_commit"}));
+                tools.push(json!({"op": "worktree.write", "name": "worktree_write"}));
+                tools.push(json!({"op": "worktree.test", "name": "worktree_test"}));
+                tools.push(json!({"op": "git.candidate_commit", "name": "candidate_commit"}));
             } else if allow_validation_exec {
-                tools.push(json!({"op": "worktree.test", "name": "p3_worktree_test"}));
+                tools.push(json!({"op": "worktree.test", "name": "worktree_test"}));
             }
             if allow_judge_eval {
                 tools.push(json!({"op": "judge.evaluate", "name": "judge_evaluate"}));

@@ -163,7 +163,7 @@ export default class Orchestration extends View {
       if (this.refresh) return this.refresh;
       this.refresh = (async () => {
         await remoteReady;
-        const path = this.transportHome() + "/p1-projection.json";
+        const path = this.transportHome() + "/caor-projection.json";
         const receiptPath = this.transportHome() + "/operator-app-receipt.json";
         try {
           const raw = await this.readTransportFile(path);

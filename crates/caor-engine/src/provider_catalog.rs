@@ -101,9 +101,9 @@ const SUPERVISOR_TOOLS: &[Tool] = &[
     tool("intervention.ask", "intervention_ask"),
     tool("supervisor.briefing", "supervisor_briefing"),
     tool("supervisor.continuation_ack", "supervisor_continuation_ack"),
-    tool("task.assign", "e1_task_assign"),
-    tool("inbox.list", "e1_supervisor_inbox"),
-    tool("result.get", "e1_result_read"),
+    tool("task.assign", "task_assign"),
+    tool("inbox.list", "supervisor_inbox"),
+    tool("result.get", "result_read"),
     tool("objective.get", "objective_get"),
     tool("role.discover", "role_discover"),
     tool("task.create", "task_create"),
@@ -137,10 +137,10 @@ pub fn supervisor_tools(automatic: bool) -> impl Iterator<Item = &'static Tool> 
 
 pub const WORKER_TOOLS: &[Tool] = &[
     tool("intervention.ask", "intervention_ask"),
-    tool("inbox.list", "e1_worker_inbox"),
-    tool("assignment.get", "e1_assignment_read"),
-    tool("message.ack", "e1_assignment_ack"),
-    tool("report.submit", "e1_report_submit"),
+    tool("inbox.list", "worker_inbox"),
+    tool("assignment.get", "assignment_read"),
+    tool("message.ack", "assignment_ack"),
+    tool("report.submit", "report_submit"),
 ];
 
 pub fn offline_runner(actor: Actor) -> Value {
@@ -252,7 +252,7 @@ pub fn discover() -> Value {
         "roles":{"supervisor":SUPERVISOR_TOOLS,"worker":WORKER_TOOLS},
         "capabilities":{
             "scoped_tool_dispatch":"offline_integrated",
-            "same_process_continuation":"e1_omp_19_8_0",
+            "same_process_continuation":"omp_19_8_0",
             "restart_resume":"unverified","unattended_wake":"unverified",
             "managed_admission":false
         }

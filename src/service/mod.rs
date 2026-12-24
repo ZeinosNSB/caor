@@ -393,8 +393,8 @@ fn serve_mode_multi(
             ensure!(
                 path.file_name()
                     .and_then(|part| part.to_str())
-                    .is_some_and(|name| name.starts_with("p1-app") || name.starts_with("ade-app")),
-                "use a dedicated App home named p1-app* or ade-app*"
+                    .is_some_and(|name| name.starts_with("caor-app")),
+                "use a dedicated App home named caor-app*"
             );
             Ok::<_, anyhow::Error>((path, observer))
         })

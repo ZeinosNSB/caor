@@ -15,7 +15,7 @@ let owner;
 
 export default class Workspace extends Orchestration {
   transportHome() {
-    return this.localConnection ? super.transportHome() + "/ade-app-local" : super.transportHome();
+    return this.localConnection ? super.transportHome() + "/caor-app-local" : super.transportHome();
   }
 
   init(_props, cx) {
