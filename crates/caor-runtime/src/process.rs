@@ -413,16 +413,39 @@ pub fn probe_version_with_env(
     if name == "claude" && Path::new("/opt/claude-code").is_dir() {
         builder.ro_bind("/opt/claude-code", "/opt/claude-code");
     }
+    let mut path_env = DEFAULT_SANDBOX_PATH.to_owned();
+    let mut executable_override = None;
+    if name == "omp" {
+        if let Ok(bun) = resolve_executable(None, "bun") {
+            let real_bun = bun.canonicalize().unwrap_or(bun);
+            if let Some(bun_dir) = real_bun.parent()
+                && !bun_dir.starts_with("/usr")
+            {
+                let dir_str = bun_dir.to_string_lossy().into_owned();
+                builder.ro_bind(bun_dir, bun_dir);
+                path_env = format!("{dir_str}:{path_env}");
+            }
+        }
+        if let Ok(real_omp) = path.canonicalize()
+            && !real_omp.starts_with("/usr")
+            && let Some(modules_dir) = real_omp
+                .ancestors()
+                .find(|a| a.file_name().is_some_and(|n| n == "node_modules"))
+        {
+            builder.ro_bind(modules_dir, modules_dir);
+            executable_override = Some(real_omp);
+        }
+    }
     #[cfg(not(target_os = "macos"))]
     builder.env("HOME", SANDBOX_HOME);
     #[cfg(target_os = "macos")]
     builder.env("HOME", "/tmp");
-    builder.env("PATH", DEFAULT_SANDBOX_PATH);
+    builder.env("PATH", path_env);
     for (key, value) in extra_env {
         builder.env(*key, *value);
     }
     builder.chdir("/tmp");
-    let executable = builder.executable(path, name);
+    let executable = executable_override.unwrap_or_else(|| builder.executable(path, name));
     let mut sandbox = builder.into_command(&executable);
     sandbox.arg("--version");
     let version = version_reply(&mut sandbox)?;

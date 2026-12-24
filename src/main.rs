@@ -283,6 +283,27 @@ fn main() -> Result<()> {
                 }),
             )
         }
+        [mode, rest @ ..] if mode == "status" && rest.len() <= 1 => {
+            let state = resolve_state_dir(rest.first().map(Path::new))?;
+            call_operator(&state, "control.describe", None)
+        }
+        [mode, rest @ ..] if mode == "objective" && rest.len() <= 1 => {
+            let state = resolve_state_dir(rest.first().map(Path::new))?;
+            call_operator(&state, "objective.get", None)
+        }
+        [mode, goal, rest @ ..] if mode == "run" && rest.len() <= 2 => {
+            let goal_text = goal.to_str().context("goal must be UTF-8")?;
+            let criterion = match rest.first() {
+                Some(c) => c.to_str().context("criterion must be UTF-8")?,
+                None => goal_text,
+            };
+            let state = resolve_state_dir(rest.get(1).map(Path::new))?;
+            call_operator(
+                &state,
+                "objective.open",
+                Some(serde_json::json!({"goal": goal_text, "criterion": criterion})),
+            )
+        }
         [mode, socket] if mode == "request" => {
             let line = read_line(&mut io::stdin().lock(), MAX_COMMAND)?;
             let reply = service::call(Path::new(socket), &line)?;
@@ -294,7 +315,38 @@ fn main() -> Result<()> {
             Ok(())
         }
         _ => bail!(
-            "usage: caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]\n       caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]\n       caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]\n       caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]\n       caor request SOCKET < command.json"
+            "usage: caor doctor [STATE_DIR]\n       caor status [STATE_DIR]\n       caor objective [STATE_DIR]\n       caor run GOAL [CRITERION] [STATE_DIR]\n       caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]\n       caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]\n       caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]\n       caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]\n       caor request SOCKET < command.json"
         ),
     }
+}
+
+fn resolve_state_dir(explicit: Option<&Path>) -> Result<std::path::PathBuf> {
+    if let Some(path) = explicit {
+        return Ok(path.to_path_buf());
+    }
+    let home = std::env::var_os("HOME").context("HOME is not set; pass STATE_DIR explicitly")?;
+    Ok(Path::new(&home).join(".local/share/caor"))
+}
+
+fn call_operator(state: &Path, op: &str, body: Option<serde_json::Value>) -> Result<()> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let mut cmd = serde_json::json!({
+        "v": 1,
+        "request_id": format!("cli-{ts}"),
+        "op": op,
+    });
+    if let Some(payload) = body {
+        cmd["body"] = payload;
+    }
+    let line = serde_json::to_string(&cmd)?;
+    let reply = service::call(&state.join("operator.sock"), line.as_bytes())?;
+    serde_json::to_writer_pretty(io::stdout().lock(), &reply)?;
+    writeln!(io::stdout().lock())?;
+    if reply["ok"] != true {
+        std::process::exit(1);
+    }
+    Ok(())
 }
