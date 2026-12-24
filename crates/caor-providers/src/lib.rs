@@ -13,6 +13,7 @@ pub mod claude;
 pub mod codex;
 pub mod mcp;
 pub mod omp;
+pub mod omp_acp;
 mod omp_driver;
 pub mod provider_runs;
 mod worker_broker;

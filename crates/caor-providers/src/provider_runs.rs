@@ -514,6 +514,26 @@ pub fn supervise_multi(
             let id = run.id;
             let launched: Result<OwnedInvocation> = match run.provider {
                 ProviderId::Omp => match runtime.omp.as_ref() {
+                    Some(cfg) if cfg.runtime_spec().is_some_and(|spec| spec.mode == "native") => {
+                        match runtime.agent_socket.as_deref() {
+                            Some(sock) => {
+                                let spec = cfg.runtime_spec().expect("checked native spec");
+                                crate::omp_acp::AcpConfig::new(
+                                    spec.omp_executable.as_deref(),
+                                    None,
+                                    spec.model.clone(),
+                                    spec.session_timeout_secs,
+                                )
+                                .and_then(|acp| {
+                                    acp.launch(root, run, sock, engine.clone(), Arc::clone(&fake))
+                                })
+                                .map(|inv| Box::new(inv) as OwnedInvocation)
+                            }
+                            None => Err(anyhow::anyhow!(
+                                "OMP native ACP mode requires an agent socket"
+                            )),
+                        }
+                    }
                     Some(cfg) => cfg
                         .launch(root, run, engine.clone(), Arc::clone(&fake))
                         .map(|inv| Box::new(inv) as OwnedInvocation),
