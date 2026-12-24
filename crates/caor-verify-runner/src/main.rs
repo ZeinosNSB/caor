@@ -7,7 +7,9 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+#[cfg(target_os = "linux")]
 const INPUT: &str = "/input";
+#[cfg(target_os = "linux")]
 const CANDIDATE: &str = "/scratch/candidate";
 
 fn copy_tree(source: &Path, target: &Path) -> io::Result<()> {
