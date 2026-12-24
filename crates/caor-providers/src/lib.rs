@@ -1,14 +1,15 @@
-//! Provider adapters (`omp`, `codex`, `antigravity`), MCP server bridge,
+//! Provider adapters (`omp`, `codex`, `antigravity`, `claude`), MCP server bridge,
 //! worker broker, JSON-RPC session binding, and supervisor run execution.
 
 use caor_engine::protocol::ProviderId;
 pub use caor_engine::provider_catalog::{
-    ANTIGRAVITY_REFERENCE_VERSION, CODEX_REFERENCE_VERSION, LAUNCH_ARGS, SUPERVISOR_PROMPT,
-    WORKER_PROMPT, supervisor_tools,
+    ANTIGRAVITY_REFERENCE_VERSION, CLAUDE_REFERENCE_VERSION, CODEX_REFERENCE_VERSION, LAUNCH_ARGS,
+    SUPERVISOR_PROMPT, WORKER_PROMPT, supervisor_tools,
 };
 
 pub mod antigravity;
 pub mod binding;
+pub mod claude;
 pub mod codex;
 pub mod mcp;
 pub mod omp;

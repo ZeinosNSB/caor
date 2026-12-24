@@ -17,7 +17,7 @@ CREATE TABLE agent_grant (
 CREATE TABLE agent_profile (
     id TEXT PRIMARY KEY,
     role TEXT NOT NULL CHECK (role IN ('supervisor', 'worker')),
-    provider TEXT NOT NULL CHECK (provider IN ('fake', 'omp', 'codex', 'antigravity')),
+    provider TEXT NOT NULL CHECK (provider IN ('fake', 'omp', 'codex', 'antigravity', 'claude')),
     model TEXT NOT NULL,
     reasoning_effort TEXT,
     capabilities TEXT NOT NULL,
@@ -212,7 +212,7 @@ CREATE TABLE effect (
     state TEXT NOT NULL CHECK (state IN ('pending','claimed','observed','uncertain','abandoned'))
 , activation_backend TEXT NOT NULL DEFAULT 'fake'
     CHECK (activation_backend IN ('fake','native')), native_provider TEXT
-    CHECK (native_provider IN ('omp','codex','antigravity')));
+    CHECK (native_provider IN ('omp','codex','antigravity','claude')));
 CREATE TABLE event (
     seq INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -715,7 +715,7 @@ SELECT g.id AS grant_id FROM provider_run r JOIN agent_grant g ON g.id=r.grant_i
 JOIN automation_run ar ON ar.objective_id=g.objective_id
 JOIN history h ON h.generation=ar.generation AND h.mode='active' AND h.recovery_id IS NULL
 JOIN run_identity i ON i.run_id=r.id AND i.origin_generation=h.generation
-WHERE r.state='requested' AND r.provider IN ('omp','codex','antigravity') AND g.revoked=0 AND
+WHERE r.state='requested' AND r.provider IN ('omp','codex','antigravity','claude') AND g.revoked=0 AND
  (EXISTS(SELECT 1 FROM automation_supervisor_run s WHERE s.provider_run_id=r.id AND s.automation_run_id=ar.id)
  OR EXISTS(SELECT 1 FROM attempt a JOIN automation_task_revision t ON t.task_id=a.task_id AND t.task_rev=a.task_rev
  JOIN effect e ON e.attempt_id=a.id AND e.state='pending'
@@ -756,7 +756,7 @@ JOIN verification_seal s ON s.operation_id=(
 JOIN git_operation op ON op.operation_id=s.operation_id AND op.phase='applied'
 JOIN verification_evidence e ON e.operation_id=s.operation_id AND e.outcome='passed'
 JOIN agent_grant g ON g.attempt_id=a.id AND g.task_rev=t.revision AND g.revoked=1
-JOIN provider_run pr ON pr.grant_id=g.id AND pr.provider IN ('omp','codex','antigravity') AND pr.role='worker'
+JOIN provider_run pr ON pr.grant_id=g.id AND pr.provider IN ('omp','codex','antigravity','claude') AND pr.role='worker'
   AND pr.state='exited' AND pr.reason='process_exited' AND pr.scope_verified=1 AND pr.exit_code=0
 JOIN run_identity i ON i.run_id=pr.id AND i.origin_generation=u.generation
 WHERE d.kind='candidate_verified'
@@ -821,7 +821,7 @@ BEGIN SELECT RAISE(ABORT,'automatic Supervisor run binding is immutable'); END;
 CREATE TRIGGER automation_supervisor_run_owner BEFORE INSERT ON automation_supervisor_run
 WHEN NOT EXISTS (
     SELECT 1 FROM automation_run ar
-    JOIN provider_run pr ON pr.id=NEW.provider_run_id AND pr.provider IN ('omp','codex','antigravity') AND pr.role='supervisor'
+    JOIN provider_run pr ON pr.id=NEW.provider_run_id AND pr.provider IN ('omp','codex','antigravity','claude') AND pr.role='supervisor'
     JOIN run_identity ri ON ri.run_id=pr.id AND ri.origin_generation=ar.generation
     JOIN agent_grant g ON g.id=pr.grant_id AND g.objective_id=ar.objective_id
     JOIN history h ON h.generation=ar.generation AND h.mode='active'
@@ -992,7 +992,9 @@ INSERT INTO agent_profile(id,role,provider,model,reasoning_effort,capabilities,a
 ('supervisor-codex-strong','supervisor','codex','gpt-6.2-sol','xhigh','read,delegate,fan_out,synthesize','native','read_only',1,'external_scoped',1,0,1,'Codex managed_admission disabled pending V12 credential isolation'),
 ('worker-omp-reader','worker','omp','default',NULL,'read,report','isolated_relay','read_only',2,'managed_offline',1,1,0,'Engine-owned isolated OMP reader verified in P1/P2'),
 ('worker-omp-writer','worker','omp','default',NULL,'read,write,test,report','isolated_relay','worktree',2,'managed_offline',1,0,0,'OMP worktree writer gated on isolated writable verification'),
-('worker-agy-reader','worker','antigravity','default',NULL,'read,report','native','read_only',1,'external_scoped',1,0,0,'Antigravity session/new requires auth and scoped dispatch proof');
+('worker-agy-reader','worker','antigravity','default',NULL,'read,report','native','read_only',1,'external_scoped',1,0,0,'Antigravity session/new requires auth and scoped dispatch proof'),
+('supervisor-claude-strong','supervisor','claude','default',NULL,'read,delegate,fan_out,synthesize','native','read_only',1,'external_scoped',1,0,0,'Claude Code live qualification required'),
+('worker-claude-reader','worker','claude','default',NULL,'read,report','native','read_only',1,'external_scoped',1,0,0,'Claude Code live qualification required');
 INSERT INTO history VALUES (lower(hex(randomblob(16))), lower(hex(randomblob(16))),
   lower(hex(randomblob(16))), NULL, NULL, 'active', 1);
 INSERT INTO journal_cursor SELECT generation, 0, 0 FROM history;

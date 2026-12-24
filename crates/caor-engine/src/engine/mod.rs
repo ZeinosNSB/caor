@@ -46,6 +46,7 @@ pub struct Engine {
     pub automation_runtime: Option<crate::automation::Runtime>,
     pub automation_codex_runtime: Option<crate::automation::CodexRuntime>,
     pub automation_antigravity_runtime: Option<crate::automation::AntigravityRuntime>,
+    pub automation_claude_runtime: Option<crate::automation::ClaudeRuntime>,
     pub automatic_verification: Option<crate::verification::automatic::Config>,
     pub judgment_provider: Option<std::sync::Arc<dyn crate::judgment::JudgmentProvider>>,
     pub roles_dir: Option<PathBuf>,
@@ -329,6 +330,7 @@ impl Engine {
             automation_runtime: None,
             automation_codex_runtime: None,
             automation_antigravity_runtime: None,
+            automation_claude_runtime: None,
             automatic_verification: None,
             judgment_provider: None,
             roles_dir: None,
@@ -861,7 +863,7 @@ impl Engine {
                         if !self.worker_launch_modes.is_empty() {
                             capabilities.push("operator_worker_launch_v1");
                         }
-                        if ["omp", "codex", "antigravity"]
+                        if ["omp", "codex", "antigravity", "claude"]
                             .iter()
                             .any(|p| self.provider_runtime_blocker(p, None).is_none())
                             && !external_mutation_held(&tx)?
@@ -1455,6 +1457,7 @@ pub fn record_session_for_provider(
         ProviderId::Omp => ("omp", crate::provider_catalog::OMP_PROFILE),
         ProviderId::Codex => ("codex", "codex-app-server-v1"),
         ProviderId::Antigravity => ("antigravity", "antigravity-acp-v1"),
+        ProviderId::Claude => ("claude", "claude-code-v1"),
     };
     require(
         crate::provider_catalog::valid_cli_version(cli_version)

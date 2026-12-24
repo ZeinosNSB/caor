@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use crate::protocol::{Actor, ProviderId};
 
 pub const CODEX_TRUSTED_PROFILE: &str = "codex-app-server-trusted-native-v1";
+pub const CLAUDE_TRUSTED_PROFILE: &str = "claude-code-trusted-native-v1";
 
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -28,7 +29,7 @@ struct Manifest {
     authenticated_launch: Capability,
 }
 
-const REGISTRY: [Manifest; 3] = [
+const REGISTRY: [Manifest; 4] = [
     Manifest {
         id: ProviderId::Omp,
         profile_revision: OMP_PROFILE,
@@ -62,6 +63,17 @@ const REGISTRY: [Manifest; 3] = [
         unattended_wake: Capability::Unverified,
         authenticated_launch: Capability::Unavailable,
     },
+    Manifest {
+        id: ProviderId::Claude,
+        profile_revision: "claude-mcp-preflight-v1",
+        executable: "claude",
+        tool_transport: "mcp_stdio",
+        scoped_tool_dispatch: Capability::Unverified,
+        same_process_continuation: Capability::Unverified,
+        restart_resume: Capability::Unverified,
+        unattended_wake: Capability::Unverified,
+        authenticated_launch: Capability::Unavailable,
+    },
 ];
 
 pub const OMP_PROFILE: &str = "omp-19.8.0-rpc-v1";
@@ -69,6 +81,7 @@ pub const OMP_PROFILE: &str = "omp-19.8.0-rpc-v1";
 pub const OMP_REFERENCE_VERSION: &str = "omp/19.8.0";
 pub const CODEX_REFERENCE_VERSION: &str = "codex-cli 0.175.0";
 pub const ANTIGRAVITY_REFERENCE_VERSION: &str = "1.5.25";
+pub const CLAUDE_REFERENCE_VERSION: &str = "claude-code 2.x";
 pub const LAUNCH_ARGS: &[&str] = &["--mode", "rpc", "--no-session", "--no-extensions"];
 const EXTENSION: &str = "providers/omp.ts";
 pub const SUPERVISOR_PROMPT: &str = "You are the read-only Supervisor. When the tools are available, read the objective and success criterion, discover suitable roles, and create only the tasks needed to gather evidence. Delegate with the exact task revision. Use your inbox and structured results to inspect reports. An assignment receipt or acknowledgement confirms delivery state only. If a final report misses the criterion, request one targeted follow-up linked to that report. After the required reports arrive, propose a synthesis that cites their IDs and identifies any remaining uncertainty. Operator review is a separate decision. Use only the tools supplied for this invocation.";
@@ -199,7 +212,9 @@ fn admission_profiles() -> Value {
             admission("codex", CODEX_REFERENCE_VERSION, "supervisor", "trusted_native", "operator_selected_native_profile", "native_read_only_and_sparse_host_mounts", "shared_host_network", "turn_and_timeout", "live_qualification_required"),
             admission("codex", CODEX_REFERENCE_VERSION, "worker", "trusted_native", "operator_selected_native_profile", "scoped_worker_broker", "shared_host_network", "turn_and_timeout", "live_qualification_required"),
             admission("antigravity", ANTIGRAVITY_REFERENCE_VERSION, "supervisor", "managed_native_readonly", "credential_in_provider_namespace", "sandbox_no_worktree", "shared_host_network", "turn_and_timeout", "live_qualification_required"),
-            admission("antigravity", ANTIGRAVITY_REFERENCE_VERSION, "worker", "managed_native_readonly", "credential_in_provider_namespace", "scoped_mcp_read_only_or_worker_broker", "shared_host_network", "turn_and_timeout", "reduced_trust_only")
+            admission("antigravity", ANTIGRAVITY_REFERENCE_VERSION, "worker", "managed_native_readonly", "credential_in_provider_namespace", "scoped_mcp_read_only_or_worker_broker", "shared_host_network", "turn_and_timeout", "reduced_trust_only"),
+            admission("claude", CLAUDE_REFERENCE_VERSION, "supervisor", "trusted_native", "operator_selected_native_profile", "native_read_only_and_sparse_host_mounts", "shared_host_network", "turn_and_timeout", "live_qualification_required"),
+            admission("claude", CLAUDE_REFERENCE_VERSION, "worker", "trusted_native", "operator_selected_native_profile", "scoped_worker_broker", "shared_host_network", "turn_and_timeout", "live_qualification_required")
         ],
         "unlisted_combinations": "unqualified",
         "whole_tree_limits": "unavailable_in_engine",
@@ -245,5 +260,7 @@ pub fn discover() -> Value {
         "id":"codex","capabilities":{"managed_admission":false,"external_scoped_admission":true,"mcp_handshake":"verified_offline","native_adapter":"verified_offline","trusted_native":"explicit_opt_in_live_qualification_required"},"retired_profiles":["managed_native_readonly"]
     },{
         "id":"antigravity","capabilities":{"managed_admission":false,"external_scoped_admission":false,"mcp_handshake":"verified_offline","acp_adapter":"verified_offline"},"blocked_on":"native authentication (session/new -32000) and scoped tool dispatch"
+    },{
+        "id":"claude","capabilities":{"managed_admission":false,"external_scoped_admission":false,"mcp_handshake":"unverified","native_adapter":"verified_offline","trusted_native":"explicit_opt_in_live_qualification_required"},"blocked_on":"live qualification against installed Claude Code CLI"
     }]})
 }

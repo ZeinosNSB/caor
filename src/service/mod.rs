@@ -23,7 +23,7 @@ use crate::protocol::{Actor, MAX_COMMAND, MAX_FRAME, ProviderId, Request, failur
 use crate::provider_catalog::{
     ANTIGRAVITY_REFERENCE_VERSION, CODEX_REFERENCE_VERSION, OMP_REFERENCE_VERSION,
 };
-use crate::providers::{antigravity, codex, omp};
+use crate::providers::{antigravity, claude, codex, omp};
 use caor_runtime::hc::{Observation, ObserverConfig, TerminalObserver, WatchStatus};
 
 mod admin;
@@ -86,6 +86,8 @@ pub struct RuntimeConfig {
     #[serde(default)]
     pub antigravity: Option<antigravity::RuntimeAntigravitySpec>,
     #[serde(default)]
+    pub claude: Option<claude::RuntimeClaudeSpec>,
+    #[serde(default)]
     pub(crate) automatic_verification: Option<crate::verification::automatic::Config>,
     #[serde(default)]
     pub typesafe: Option<crate::judgment::RuntimeTypeSafeSpec>,
@@ -130,6 +132,7 @@ fn load_runtime_config(state: Option<&Path>, omp: Option<(&Path, &Path)>) -> Res
             }),
             codex: None,
             antigravity: None,
+            claude: None,
             automatic_verification: None,
             typesafe: None,
             roles_dir: None,
@@ -190,6 +193,7 @@ fn serve_ade_projected(
         .antigravity
         .map(antigravity::Config::from_runtime)
         .transpose()?;
+    let claude_cfg = raw.claude.map(claude::Config::from_runtime).transpose()?;
     let typesafe_provider: Option<Arc<dyn crate::judgment::JudgmentProvider>> = raw
         .typesafe
         .map(|spec| {
@@ -204,6 +208,7 @@ fn serve_ade_projected(
         omp_cfg,
         codex_cfg,
         agy_cfg,
+        claude_cfg,
         raw.automatic_verification,
         typesafe_provider,
         raw.roles_dir,
@@ -237,7 +242,11 @@ pub fn provider_preflight(name: &str, state: Option<&Path>) -> Result<Value> {
             ProviderId::Antigravity,
             raw.antigravity.and_then(|spec| spec.executable),
         ),
-        _ => anyhow::bail!("expected codex or antigravity"),
+        "claude" => (
+            ProviderId::Claude,
+            raw.claude.and_then(|spec| spec.executable),
+        ),
+        _ => anyhow::bail!("expected codex, antigravity, or claude"),
     };
     crate::providers::mcp::preflight(provider, configured.as_deref())
 }
@@ -277,6 +286,7 @@ fn serve_mode(
         None,
         None,
         None,
+        None,
     )
 }
 
@@ -288,6 +298,7 @@ fn serve_mode_multi(
     offline_omp: Option<omp::Config>,
     codex_cfg: Option<codex::Config>,
     agy_cfg: Option<antigravity::Config>,
+    claude_cfg: Option<claude::Config>,
     automatic_verification: Option<crate::verification::automatic::Config>,
     judgment_provider: Option<Arc<dyn crate::judgment::JudgmentProvider>>,
     roles_dir: Option<PathBuf>,
@@ -362,6 +373,16 @@ fn serve_mode_multi(
         if config.spec.mode == "offline_acp" {
             engine.automation_antigravity_runtime =
                 Some(crate::automation::AntigravityRuntime::from(&config.spec));
+        }
+    }
+    if let Some(config) = &claude_cfg {
+        engine.enable_worker_launch(
+            crate::protocol::ProviderId::Claude,
+            config.spec.mode.as_str(),
+        );
+        if config.spec.mode == claude::Mode::Offline {
+            engine.automation_claude_runtime =
+                Some(crate::automation::ClaudeRuntime::from(&config.spec));
         }
     }
 
@@ -457,9 +478,14 @@ fn serve_mode_multi(
             shutdown_handles.push(handle);
         }
     }
-    let provider_runtime = projection
-        .as_ref()
-        .map(|_| loaded_provider_view(offline_omp.as_ref(), codex_cfg.as_ref(), agy_cfg.as_ref()));
+    let provider_runtime = projection.as_ref().map(|_| {
+        loaded_provider_view(
+            offline_omp.as_ref(),
+            codex_cfg.as_ref(),
+            agy_cfg.as_ref(),
+            claude_cfg.as_ref(),
+        )
+    });
     if !engine.restore_quarantined()
         && (offline_omp.is_some()
             || codex_cfg.is_some()
@@ -482,6 +508,7 @@ fn serve_mode_multi(
                     omp: offline_omp,
                     codex: codex_cfg,
                     antigravity: agy_cfg,
+                    claude: claude_cfg,
                     agent_socket,
                 },
                 &managed_state,

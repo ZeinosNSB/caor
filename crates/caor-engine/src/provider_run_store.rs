@@ -132,6 +132,10 @@ pub fn request(
         ProviderId::Codex if trusted_native => ("codex", CODEX_TRUSTED_PROFILE),
         ProviderId::Codex => ("codex", "codex-app-server-v1"),
         ProviderId::Antigravity => ("antigravity", "antigravity-acp-v1"),
+        ProviderId::Claude if trusted_native => {
+            ("claude", crate::provider_catalog::CLAUDE_TRUSTED_PROFILE)
+        }
+        ProviderId::Claude => ("claude", "claude-code-v1"),
     };
     let role: Option<String> = db
         .query_row(

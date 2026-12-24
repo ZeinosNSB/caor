@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 
-use super::{ANTIGRAVITY_REFERENCE_VERSION, CODEX_REFERENCE_VERSION};
+use super::{ANTIGRAVITY_REFERENCE_VERSION, CLAUDE_REFERENCE_VERSION, CODEX_REFERENCE_VERSION};
 use caor_engine::protocol::{MAX_COMMAND, ProviderId, read_line};
 use caor_runtime::process::{probe_version, resolve_executable};
 
@@ -24,6 +24,12 @@ fn spec(provider: ProviderId) -> Option<Value> {
             "file":".gemini/config/mcp_config.json",
             "content":{"mcpServers":{CANARY:{"command":BRIDGE,"args":["mcp-canary"]}}},
         })),
+        ProviderId::Claude => Some(json!({
+            "argv":["--strict-mcp-config","--mcp-config","/tmp/mcp_config.json"],
+            "config_scope":"isolated_home",
+            "file":"/tmp/mcp_config.json",
+            "content":{"mcpServers":{CANARY:{"command":BRIDGE,"args":["mcp-canary"]}}},
+        })),
         ProviderId::Omp => None,
     }
 }
@@ -32,7 +38,8 @@ pub fn preflight(provider: ProviderId, configured: Option<&Path>) -> Result<Valu
     let (name, reference) = match provider {
         ProviderId::Codex => ("codex", CODEX_REFERENCE_VERSION),
         ProviderId::Antigravity => ("agy", ANTIGRAVITY_REFERENCE_VERSION),
-        ProviderId::Omp => bail!("expected codex or antigravity"),
+        ProviderId::Claude => ("claude", CLAUDE_REFERENCE_VERSION),
+        ProviderId::Omp => bail!("expected codex, antigravity, or claude"),
     };
     let invocation = spec(provider).expect("MCP provider has a preflight specification");
     let executable = resolve_executable(configured, name)?;

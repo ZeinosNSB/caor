@@ -146,14 +146,42 @@ impl From<&RuntimeAntigravitySpec> for AntigravityRuntime {
     }
 }
 
+#[derive(Clone, Serialize)]
+pub struct ClaudeRuntime {
+    pub(super) mode: String,
+    pub(super) executable: Option<PathBuf>,
+    pub(super) self_bin: Option<PathBuf>,
+    pub(super) model: Option<String>,
+    pub(super) turn_timeout_secs: u64,
+    pub(super) max_turns: u32,
+    #[serde(skip)]
+    pub(super) enabled: bool,
+}
+
+impl From<&crate::runtime_specs::RuntimeClaudeSpec> for ClaudeRuntime {
+    fn from(spec: &crate::runtime_specs::RuntimeClaudeSpec) -> Self {
+        let mode = spec.mode.as_str().to_owned();
+        Self {
+            enabled: mode == "offline",
+            mode,
+            executable: spec.executable.clone(),
+            self_bin: spec.self_bin.clone(),
+            model: spec.model.clone(),
+            turn_timeout_secs: spec.turn_timeout_secs,
+            max_turns: spec.max_turns,
+        }
+    }
+}
+
 pub fn provider_id_of(profile: &Value) -> Result<ProviderId> {
     match profile["provider"].as_str() {
         Some("omp") => Ok(ProviderId::Omp),
         Some("codex") => Ok(ProviderId::Codex),
         Some("antigravity") => Ok(ProviderId::Antigravity),
+        Some("claude") => Ok(ProviderId::Claude),
         _ => reject(
             "PROFILE_MODE_UNSUPPORTED",
-            "automatic orchestration requires an omp, codex, or antigravity profile",
+            "automatic orchestration requires an omp, codex, antigravity, or claude profile",
         ),
     }
 }
@@ -420,7 +448,7 @@ pub(super) fn managed_profile(db: &Connection, id: &str, role: &str) -> Result<V
     let profile = profiles::get(db, id)?;
     let supported_provider = matches!(
         profile["provider"].as_str(),
-        Some("omp" | "codex" | "antigravity")
+        Some("omp" | "codex" | "antigravity" | "claude")
     );
     require(
         supported_provider
@@ -430,7 +458,7 @@ pub(super) fn managed_profile(db: &Connection, id: &str, role: &str) -> Result<V
                 Some("none" | "isolated_relay")
             ),
         "PROFILE_MODE_UNSUPPORTED",
-        "automatic orchestration requires a managed offline omp, codex, or antigravity profile",
+        "automatic orchestration requires a managed offline omp, codex, antigravity, or claude profile",
     )?;
     Ok(profile)
 }

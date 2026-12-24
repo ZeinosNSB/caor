@@ -273,7 +273,7 @@ pub(super) fn dispatch(
             let mut description = json!({"roles":roles});
             if offline_provider {
                 description["native_assignment_routing"] = json!({
-                    "providers": ["codex", "antigravity", "omp"],
+                    "providers": ["codex", "antigravity", "claude", "omp"],
                     "selection": "task.assign.provider",
                     "launch": "provider requires a configured runtime and Operator admission",
                 });

@@ -33,8 +33,8 @@ pub use dispatch::{
     maybe_schedule_integration, record_plan_blocker,
 };
 pub use policy::{
-    AntigravityRuntime, ApprovedRepository, AutomationLimits, AutomationPolicy, CodexRuntime,
-    Runtime, checked_repository, provider_id_of,
+    AntigravityRuntime, ApprovedRepository, AutomationLimits, AutomationPolicy, ClaudeRuntime,
+    CodexRuntime, Runtime, checked_repository, provider_id_of,
 };
 use policy::{
     RepositoryIdentity, canonical_policy, current_policy, default_blocked_timeout_secs,
@@ -223,6 +223,42 @@ fn runtime_preflight(
             )?;
         }
         snapshots.insert("antigravity".into(), serde_json::to_value(runtime)?);
+    }
+
+    if needed.contains(&ProviderId::Claude) {
+        let Some(runtime) = engine.automation_claude_runtime.as_ref() else {
+            return reject(
+                "PROVIDER_DISABLED",
+                "the configured Claude offline runtime is unavailable",
+            );
+        };
+        require(
+            runtime.enabled && runtime.mode == "offline",
+            "PROVIDER_DISABLED",
+            "automatic Claude dispatch requires offline mode",
+        )?;
+        if let Some(blocker) = engine.provider_runtime_blocker("claude", Some(&runtime.mode)) {
+            return blocker.reject();
+        }
+        require(
+            runtime
+                .executable
+                .iter()
+                .chain(&runtime.self_bin)
+                .all(|path| path.is_file()),
+            "PROVIDER_DISABLED",
+            "restore the configured Claude executables",
+        )?;
+        if let Some(configured_model) = runtime.model.as_deref().filter(|m| !m.is_empty()) {
+            require(
+                all_profiles()
+                    .filter(|profile| profile["provider"] == "claude")
+                    .all(|profile| profile["model"] == configured_model),
+                "PROFILE_RUNTIME_MISMATCH",
+                "approved profile model does not match the configured Claude model",
+            )?;
+        }
+        snapshots.insert("claude".into(), serde_json::to_value(runtime)?);
     }
 
     Ok((json!({"providers": snapshots}), omp_used))

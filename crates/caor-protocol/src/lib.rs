@@ -58,6 +58,7 @@ pub enum ProviderId {
     Omp,
     Codex,
     Antigravity,
+    Claude,
 }
 
 impl ProviderId {
@@ -66,6 +67,7 @@ impl ProviderId {
             Self::Omp => "omp",
             Self::Codex => "codex",
             Self::Antigravity => "antigravity",
+            Self::Claude => "claude",
         }
     }
 }

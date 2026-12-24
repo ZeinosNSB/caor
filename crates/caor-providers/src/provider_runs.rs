@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
-use crate::{antigravity, codex, omp};
+use crate::{antigravity, claude, codex, omp};
 use caor_engine::engine::{
     Engine, FakeProvider, event, record_activation, record_session_for_provider,
 };
@@ -27,6 +27,7 @@ pub struct SupervisorRuntime {
     pub omp: Option<omp::Config>,
     pub codex: Option<codex::Config>,
     pub antigravity: Option<antigravity::Config>,
+    pub claude: Option<claude::Config>,
     pub agent_socket: Option<PathBuf>,
 }
 
@@ -91,6 +92,7 @@ fn claim(engine: &Engine) -> Result<Option<Run>> {
                         "omp" => ProviderId::Omp,
                         "codex" => ProviderId::Codex,
                         "antigravity" => ProviderId::Antigravity,
+                        "claude" => ProviderId::Claude,
                         other => {
                             return Err(rusqlite::Error::FromSqlConversionFailure(
                                 1,
@@ -317,9 +319,11 @@ fn dispatch_pending_workers(engine: &Engine, runtime: &SupervisorRuntime) -> Res
         let provider = match native_provider.as_deref() {
             Some("codex") if runtime.codex.is_some() => ProviderId::Codex,
             Some("antigravity") if runtime.antigravity.is_some() => ProviderId::Antigravity,
+            Some("claude") if runtime.claude.is_some() => ProviderId::Claude,
             Some("omp") if has_omp_auto => ProviderId::Omp,
             None if runtime.codex.is_some() => ProviderId::Codex,
             None if runtime.antigravity.is_some() => ProviderId::Antigravity,
+            None if runtime.claude.is_some() => ProviderId::Claude,
             None if has_omp_auto => ProviderId::Omp,
             _ => continue,
         };
@@ -392,6 +396,14 @@ fn dispatch_pending_supervisor(
         {
             ProviderId::Antigravity
         }
+        "claude"
+            if runtime
+                .claude
+                .as_ref()
+                .is_some_and(|c| c.spec.mode == claude::Mode::Offline) =>
+        {
+            ProviderId::Claude
+        }
         "omp"
             if admitted
                 && lifecycle_mode == "managed_offline"
@@ -440,6 +452,7 @@ pub fn supervise(
             omp: Some(config),
             codex: None,
             antigravity: None,
+            claude: None,
             agent_socket: None,
         },
         root,
@@ -526,6 +539,16 @@ pub fn supervise_multi(
                             .map(|inv| Box::new(inv) as OwnedInvocation),
                         _ => Err(anyhow::anyhow!(
                             "Antigravity runtime or agent socket is not configured"
+                        )),
+                    }
+                }
+                ProviderId::Claude => {
+                    match (runtime.claude.as_ref(), runtime.agent_socket.as_deref()) {
+                        (Some(cfg), Some(sock)) => cfg
+                            .launch(root, run, sock, engine.clone(), Arc::clone(&fake))
+                            .map(|inv| Box::new(inv) as OwnedInvocation),
+                        _ => Err(anyhow::anyhow!(
+                            "Claude runtime or agent socket is not configured"
                         )),
                     }
                 }

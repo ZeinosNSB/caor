@@ -14,6 +14,7 @@ pub(super) fn loaded_provider_view(
     omp: Option<&omp::Config>,
     codex: Option<&codex::Config>,
     agy: Option<&antigravity::Config>,
+    claude: Option<&claude::Config>,
 ) -> Value {
     let omp_view = omp.map(|cfg| {
         let Some(spec) = cfg.runtime_spec() else {
@@ -43,10 +44,18 @@ pub(super) fn loaded_provider_view(
         json!({"mode":spec.mode, "operator_worker_launch":true, "provider_model_selection":true,
             "turn_limit":spec.max_turns, "turn_timeout_secs":spec.turn_timeout_secs})
     });
+    let claude_view = claude.map(|cfg| {
+        let spec = &cfg.spec;
+        json!({"mode":spec.mode.as_str(), "operator_worker_launch":true, "model":spec.model.as_deref().and_then(display_config_id),
+            "provider_model_selection":spec.model.is_none(),
+            "turn_limit":spec.max_turns, "turn_timeout_secs":spec.turn_timeout_secs,
+            "invocation_timeout_secs":(spec.mode == claude::Mode::TrustedNative).then_some(spec.invocation_timeout_secs)})
+    });
     json!({
         "omp":{"reference_version":OMP_REFERENCE_VERSION, "config":omp_view},
         "codex":{"reference_version":CODEX_REFERENCE_VERSION, "config":codex_view},
         "antigravity":{"reference_version":ANTIGRAVITY_REFERENCE_VERSION, "config":agy_view},
+        "claude":{"reference_version":caor_engine::provider_catalog::CLAUDE_REFERENCE_VERSION, "config":claude_view},
     })
 }
 
@@ -121,12 +130,13 @@ pub fn doctor(state: Option<&Path>) -> Result<Value> {
         .map(|dir| {
             let Ok(cfg) = load_runtime_config(Some(dir), None) else {
                 return json!({"configuration_status":"unreadable_or_invalid",
-                    "omp_configured":false, "codex_configured":false, "antigravity_configured":false});
+                    "omp_configured":false, "codex_configured":false, "antigravity_configured":false, "claude_configured":false});
             };
             let invalid = [
                 cfg.omp.as_ref().filter(|spec| omp::Config::from_runtime((*spec).clone()).is_err()).map(|_| "omp"),
                 cfg.codex.as_ref().filter(|spec| codex::Config::from_runtime((*spec).clone()).is_err()).map(|_| "codex"),
                 cfg.antigravity.as_ref().filter(|spec| antigravity::Config::from_runtime((*spec).clone()).is_err()).map(|_| "antigravity"),
+                cfg.claude.as_ref().filter(|spec| claude::Config::from_runtime((*spec).clone()).is_err()).map(|_| "claude"),
             ].into_iter().flatten().collect::<Vec<_>>();
             let omp_json = cfg.omp.map(|spec| {
                 json!({
@@ -148,11 +158,13 @@ pub fn doctor(state: Option<&Path>) -> Result<Value> {
             base["codex_configured"] = json!(cfg.codex.is_some());
             base["codex_mode"] = json!(cfg.codex.as_ref().map(|c| c.mode.as_str()));
             base["antigravity_configured"] = json!(cfg.antigravity.is_some());
+            base["claude_configured"] = json!(cfg.claude.is_some());
+            base["claude_mode"] = json!(cfg.claude.as_ref().map(|c| c.mode.as_str()));
             base["configuration_status"] = json!(if invalid.is_empty() { "valid" } else { "invalid_provider_settings" });
             base["invalid_providers"] = json!(invalid);
             base
         })
-        .unwrap_or_else(|| json!({"omp_configured": false, "codex_configured": false, "antigravity_configured": false}));
+        .unwrap_or_else(|| json!({"omp_configured": false, "codex_configured": false, "antigravity_configured": false, "claude_configured": false}));
     Ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "tools": {

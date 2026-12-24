@@ -48,6 +48,7 @@ fn provider_name(p: ProviderId) -> &'static str {
         ProviderId::Omp => "omp",
         ProviderId::Codex => "codex",
         ProviderId::Antigravity => "antigravity",
+        ProviderId::Claude => "claude",
     }
 }
 
@@ -158,6 +159,19 @@ pub fn upsert(db: &Connection, spec: &ProfileUpsert) -> Result<Value> {
             false,
             "Antigravity requires authenticated session/new and scoped dispatch proof",
         ),
+        ("claude", "managed_offline", "read_only") => (
+            true,
+            "Engine-owned offline Claude reader admitted for managed automation",
+        ),
+        ("claude", "managed_offline", "worktree") => (
+            spec.admitted_override.unwrap_or(false),
+            if spec.admitted_override.unwrap_or(false) {
+                "Claude offline worktree profile explicitly admitted"
+            } else {
+                "Claude offline worktree writer gated on explicit admission override"
+            },
+        ),
+        ("claude", _, _) => (false, "Claude Code live qualification required"),
         _ => (false, "Unsupported provider/lifecycle combination"),
     };
 
@@ -362,7 +376,10 @@ pub fn require_worker_for_objective(db: &Connection, profile_id: &str) -> Result
         .unwrap_or(false);
     require(
         writable_authorized
-            && matches!(provider.as_str(), "omp" | "codex" | "antigravity")
+            && matches!(
+                provider.as_str(),
+                "omp" | "codex" | "antigravity" | "claude"
+            )
             && work_scope == "worktree",
         "PROFILE_UNADMITTED",
         "agent profile is not admitted for this objective",

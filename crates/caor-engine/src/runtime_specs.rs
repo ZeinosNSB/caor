@@ -95,6 +95,53 @@ pub struct RuntimeCodexSpec {
     pub invocation_timeout_secs: u64,
 }
 
+fn default_claude_timeout() -> u64 {
+    180
+}
+fn default_claude_max_turns() -> u32 {
+    6
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClaudeMode {
+    #[default]
+    Offline,
+    TrustedNative,
+}
+
+impl ClaudeMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Offline => "offline",
+            Self::TrustedNative => "trusted_native",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimeClaudeSpec {
+    #[serde(default)]
+    pub executable: Option<PathBuf>,
+    #[serde(default)]
+    pub self_bin: Option<PathBuf>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub mode: ClaudeMode,
+    #[serde(default)]
+    pub acknowledge_provider_policy_trust: bool,
+    #[serde(default)]
+    pub config_dir: Option<PathBuf>,
+    #[serde(default = "default_claude_timeout")]
+    pub turn_timeout_secs: u64,
+    #[serde(default = "default_claude_max_turns")]
+    pub max_turns: u32,
+    #[serde(default = "default_claude_timeout")]
+    pub invocation_timeout_secs: u64,
+}
+
 fn default_mode() -> String {
     "managed_offline".into()
 }
