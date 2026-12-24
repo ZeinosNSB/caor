@@ -519,7 +519,7 @@ pub fn supervise_multi(
                         match runtime.agent_socket.as_deref() {
                             Some(sock) => {
                                 let spec = cfg.runtime_spec().expect("checked native spec");
-                                crate::omp_acp::AcpConfig::new(
+                                crate::omp::AcpConfig::new(
                                     spec.omp_executable.as_deref(),
                                     None,
                                     spec.model.clone(),
