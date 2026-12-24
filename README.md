@@ -4,99 +4,75 @@
 [![CI](https://github.com/ZeinosNSB/caor/actions/workflows/ci.yml/badge.svg)](https://github.com/ZeinosNSB/caor/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
-**CAOR** (`caor`) is a local, SQLite-backed orchestration daemon and CLI for coordinating coding agents (`codex`, `antigravity`, `claude`, `omp`) with scoped authority, durable task/attempt history, sandboxed verification, and controlled Git delivery.
+**CAOR** (`caor`) is a local orchestrator for Linux that lets coding agents (`codex`, `antigravity`, `claude`, `omp`) collaborate on a repository safely, with durable task history and sandboxed verification.
 
-## Requirements
+## Prerequisites
 
-- **OS**: Linux (`x86_64`)
-- **Runtime tools**: `git` and `bubblewrap` (`bwrap`)
+- **OS**: Linux (`x86_64`) with `git` and `bubblewrap` (`bwrap`).
+- **Agent CLI**: At least one of `codex`, `agy` (`antigravity`), `claude`, or `omp` installed and signed in.
 
 *(No Rust toolchain is required when installing a release binary.)*
 
-## Install
+## Quick Start (3 Steps)
 
-Install the latest release binary directly from GitHub Releases:
+### 1. Install `caor`
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ZeinosNSB/caor/main/scripts/install.sh | bash
+source ~/.bashrc   # or open a new terminal
 ```
 
-Pin a specific version:
+Pin a specific release with `CAOR_VERSION=v0.1.2`. Pass `--no-path` (`bash -s -- --no-path`) to skip editing shell config files.
+
+### 2. Check your environment
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ZeinosNSB/caor/main/scripts/install.sh | CAOR_VERSION=v0.1.2 bash
+caor doctor
 ```
 
-The installer downloads `caor-<tag>-linux-x86_64.tar.gz` from GitHub Releases, verifies its checksum against `SHA256SUMS.txt`, installs `caor` to `~/.local/bin/caor` (no `sudo` required), and adds `~/.local/bin` to your shell `PATH` (`~/.bashrc`, `~/.zshrc`, `~/.config/fish/config.fish`, or `~/.profile`). Pass `--no-path` (via `bash -s -- --no-path`) to skip editing shell config files.
-
-Reload your shell afterwards (or run `source ~/.bashrc` / equivalent).
-
-## Quick Start
+To inspect an individual CLI in detail:
 
 ```bash
-# Check provider availability
-caor provider-preflight codex
-caor provider-preflight antigravity
-caor provider-preflight claude
-caor provider-preflight omp
+caor provider-preflight codex        # or: antigravity | claude | omp
+```
 
-# Start the orchestration daemon
+### 3. Start the daemon
+
+```bash
 caor serve ~/.local/share/caor
-
-# Start in scoped mode
-caor serve-scoped ~/.local/share/caor
-
-# Send a JSON command over the Unix socket
-caor request ~/.local/share/caor/operator.sock < command.json
 ```
 
-### Usage
+To run `caor` as a background user service instead, use [`packaging/systemd/caor.service`](packaging/systemd/caor.service):
 
-```text
-caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]
-caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]
-caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]
-caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]
-caor request SOCKET < command.json
+```bash
+systemctl --user enable --now caor.service
 ```
 
-For running `caor` as a background user service, see [`packaging/systemd/caor.service`](packaging/systemd/caor.service).
-
-## Supported Providers
+## Supported Agents
 
 Default routing priority: `codex` -> `antigravity` -> `claude` -> `omp`.
 
-- **`codex`**: OpenAI Codex CLI (MCP stdio bridge)
-- **`antigravity`**: Antigravity CLI (`agy`, ACP + MCP stdio bridge)
-- **`claude`**: Claude Code CLI (`-p --input-format text --output-format stream-json --strict-mcp-config`)
-- **`omp`**: OMP CLI (`--mode acp` + shared MCP stdio bridge)
+| Provider | CLI | Notes |
+| --- | --- | --- |
+| `codex` | `codex` | OpenAI Codex CLI (MCP stdio bridge) |
+| `antigravity` | `agy` | Antigravity CLI (ACP + MCP stdio bridge) |
+| `claude` | `claude` | Claude Code CLI (`stream-json` + `--strict-mcp-config`) |
+| `omp` | `omp` | OMP CLI (`--mode acp` + shared MCP stdio bridge) |
 
 When `model` is omitted in runtime config, each CLI uses its own active default model.
 
-## Uninstall
+## Optional: Herdr UI
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/ZeinosNSB/caor/main/scripts/uninstall.sh | bash
-```
+The bundled Herdr assets are **not** installed by `scripts/install.sh`. Install them through your Herdr agent following Herdr's mod/layout guide:
 
-This removes the `caor` binary and the `# caor-path` entry added by `install.sh`. Runtime state, Herdr mods, layouts, and themes are left untouched. If `caor.service` is active, stop it with:
-
-```bash
-systemctl --user disable --now caor.service
-```
-
-## Herdr Mods, Layout & Themes
-
-The optional Herdr integration assets bundled in this repository are **not** installed by `scripts/install.sh`. Install them separately through your Herdr agent following Herdr's mod/layout installation guide:
-
-- `mods/caor/` (`Orchestration` side panel mod)
-- `mods/caor-workspace/` (`CAOR Orchestration` workspace mod)
+- `mods/caor/` (`Orchestration` side panel)
+- `mods/caor-workspace/` (`CAOR Orchestration` workspace)
 - `layouts/caor.json`
 - `themes/caor-day.json`, `themes/caor-night.json`
 
 ### Remote UI (macOS -> Linux)
 
-To control a Linux `caor` daemon from the Herdr app on macOS over `herdr-core`:
+To control a Linux `caor` daemon from Herdr on macOS over `herdr-core`:
 
 1. Install `mods/caor` (and optionally `layouts/caor.json`) into `~/.config/herdr-app/` on macOS.
 2. Connect Herdr on macOS to your Linux host.
@@ -105,23 +81,39 @@ To control a Linux `caor` daemon from the Herdr app on macOS over `herdr-core`:
 ```json
 {
   "machine": "<linux-machine-name-in-herdr>",
-  "remote_app_home": "/home/<linux-user>/.config/herdr-app",
-  "binary": "/home/<linux-user>/.local/bin/caor"
+  "remote_app_home": "/home/<linux-user>/.config/herdr-app"
 }
 ```
 
-`binary` is optional; when omitted, the mod reads `operator-bridge-binary` from the Linux host. All daemon state, sandboxing (`bwrap`), and agent CLIs continue to run natively on Linux.
+You can optionally add `"binary": "/home/<linux-user>/.local/bin/caor"` to override the remote bridge binary path. All daemon state, sandboxing (`bwrap`), and agent CLIs continue to run natively on Linux.
 
-## Releases
+## Uninstall
 
-Tagged releases (`v*`) are built automatically via GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) and published with:
+```bash
+curl -fsSL https://raw.githubusercontent.com/ZeinosNSB/caor/main/scripts/uninstall.sh | bash
+```
 
-- `caor-<tag>-linux-x86_64.tar.gz` (binary, `scripts/`, `packaging/`, `layouts/`, `themes/`, `mods/`, `README.md`)
-- `SHA256SUMS.txt`
+This removes the `caor` binary and the `# caor-path` entry added by `install.sh`. Runtime state, Herdr mods, layouts, and themes are left untouched. If `caor.service` is running, stop it with:
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes.
+```bash
+systemctl --user disable --now caor.service
+```
 
-## Build from Source (Optional)
+<details>
+<summary><strong>Advanced CLI Modes & Build from Source</strong></summary>
+
+### CLI Usage
+
+```text
+caor doctor [STATE_DIR]
+caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]
+caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]
+caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]
+caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]
+caor request SOCKET < command.json
+```
+
+### Build from Source
 
 With Rust `1.89+` (Edition 2024):
 
@@ -129,10 +121,21 @@ With Rust `1.89+` (Edition 2024):
 ./scripts/install.sh --from-source
 ```
 
+### Releases
+
+Tagged releases (`v*`) are built automatically via [`.github/workflows/release.yml`](.github/workflows/release.yml) and publish:
+
+- `caor-<tag>-linux-x86_64.tar.gz` (binary, `scripts/`, `packaging/`, `layouts/`, `themes/`, `mods/`, `README.md`)
+- `SHA256SUMS.txt`
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
+</details>
+
 ## Contributing & Security
 
-- Contributions: see [CONTRIBUTING.md](CONTRIBUTING.md).
-- Security vulnerabilities: see [SECURITY.md](SECURITY.md).
+- Contributions: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Security reports: [SECURITY.md](SECURITY.md)
 
 ## License
 
