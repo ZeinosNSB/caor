@@ -167,11 +167,17 @@ pub fn doctor(state: Option<&Path>) -> Result<Value> {
         .unwrap_or_else(|| json!({"omp_configured": false, "codex_configured": false, "antigravity_configured": false, "claude_configured": false}));
     Ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
+        "platform": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+        "isolation_policy": caor_runtime::process::current_policy().as_str(),
         "tools": {
             "hc": tool_version("/usr/bin/hc", "--version"),
             "herdr_app": tool_version("/usr/bin/herdr-app", "--version"),
             "git": tool_version("git", "--version"),
-            "bwrap": tool_version("bwrap", "--version"),
+            "bwrap": if cfg!(target_os = "linux") {
+                tool_version("bwrap", "--version")
+            } else {
+                json!({"status": "not_required", "reason": "host-unsandboxed-macos-v1"})
+            },
             "bun": tool_version("bun", "--version"),
         },
         "database": db_report,

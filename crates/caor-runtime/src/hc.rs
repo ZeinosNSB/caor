@@ -201,7 +201,7 @@ impl ObserverConfig {
         // started with. Direct connect neither searches for a core nor starts one.
         let info = fs::symlink_metadata(&self.socket)?;
         let parent = fs::metadata(self.socket.parent().expect("absolute socket has parent"))?;
-        let uid = fs::metadata("/proc/self")?.uid();
+        let uid = crate::sys::effective_uid();
         ensure!(
             info.file_type().is_socket()
                 && info.uid() == uid
@@ -317,6 +317,7 @@ impl ObserverConfig {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn process_start_ticks(pid: u32) -> Option<u64> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // Field 2 is parenthesized and may contain spaces or parentheses.
@@ -326,6 +327,29 @@ fn process_start_ticks(pid: u32) -> Option<u64> {
         .nth(19)?
         .parse()
         .ok()
+}
+
+#[cfg(target_os = "macos")]
+fn process_start_ticks(pid: u32) -> Option<u64> {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let expected = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let rc = unsafe {
+        libc::proc_pidinfo(
+            pid as libc::c_int,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            (&mut info as *mut libc::proc_bsdinfo).cast(),
+            expected,
+        )
+    };
+    if rc != expected {
+        return None;
+    }
+    Some(
+        info.pbi_start_tvsec
+            .saturating_mul(1_000_000)
+            .saturating_add(info.pbi_start_tvusec),
+    )
 }
 
 fn rpc<R: DeserializeOwned>(

@@ -287,13 +287,16 @@ impl RuntimeEnvironment {
         }
         Self {
             platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-            policy: "bwrap-linux-host-tools-v2".into(),
+            policy: caor_runtime::process::current_policy().as_str().into(),
             wrapper_sha256: WRAPPER_SOURCE_DIGEST
                 .get_or_init(|| format!("{:x}", Sha256::digest(WRAPPER_SOURCE)))
                 .clone(),
+            #[cfg(target_os = "linux")]
             sandbox_sha256: executed
                 .then(|| digest_tool_cached(&caor_runtime::process::resolve_bwrap()))
                 .flatten(),
+            #[cfg(not(target_os = "linux"))]
+            sandbox_sha256: None,
             launcher_sha256: executed.then(|| {
                 LAUNCHER_DIGEST
                     .get_or_init(|| format!("{:x}", Sha256::digest(WRAPPER)))

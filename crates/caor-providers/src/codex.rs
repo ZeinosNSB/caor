@@ -17,9 +17,8 @@ use crate::provider_runs::Run;
 use caor_engine::engine::{Engine, FakeProvider};
 use caor_runtime::managed::{AfterProviderSpawn, OutputProcess};
 use caor_runtime::process::{
-    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, SANDBOX_CAOR, SANDBOX_HOME,
-    mount_agent_bridge, offline_sandbox, online_sandbox, probe_version_with_env,
-    resolve_executable, sandbox_executable,
+    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, LaunchBuilder, SANDBOX_HOME,
+    probe_version_with_env, resolve_executable,
 };
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
@@ -239,35 +238,35 @@ impl Config {
             SUPERVISOR_OPS.to_owned()
         };
 
-        let mut cmd = if mode != Mode::Offline {
-            let mut c = online_sandbox(&["/etc/codex"]);
+        let mut builder = if mode != Mode::Offline {
+            let mut b = LaunchBuilder::online(&["/etc/codex"]);
             if let Some(ref auth) = self.spec.auth_json {
-                c.arg("--ro-bind")
-                    .arg(auth)
-                    .arg("/home/probe/.codex/auth.json");
+                b.ro_bind(auth, "/home/probe/.codex/auth.json");
             }
             if let Some(ref cfg) = self.spec.config_toml
                 && (mode == Mode::TrustedNative || cfg.is_file())
             {
-                c.arg("--ro-bind")
-                    .arg(cfg)
-                    .arg("/home/probe/.codex/config.toml");
+                b.ro_bind(cfg, "/home/probe/.codex/config.toml");
             }
-            c
+            b
         } else {
             // Never mount host credentials into an offline sandbox.
-            offline_sandbox()
+            LaunchBuilder::offline()
         };
 
-        cmd.args(["--dir", SANDBOX_HOME, "--dir", "/home/probe/.codex"])
-            .args(["--setenv", "HOME", SANDBOX_HOME])
-            .args(["--setenv", "CODEX_HOME", "/home/probe/.codex"])
-            .args(["--setenv", "PATH", DEFAULT_SANDBOX_PATH]);
-        mount_agent_bridge(&mut cmd, &self.self_bin, &mcp_socket, &grant_file);
-        let exe_in_sandbox = sandbox_executable(&mut cmd, &self.executable, "codex");
-        cmd.args(["--chdir", "/tmp"]).arg(&exe_in_sandbox).args([
+        builder
+            .dir(SANDBOX_HOME)
+            .dir("/home/probe/.codex")
+            .env("HOME", SANDBOX_HOME)
+            .env("CODEX_HOME", "/home/probe/.codex")
+            .env("PATH", DEFAULT_SANDBOX_PATH)
+            .chdir("/tmp");
+        let bridge = builder.agent_bridge(&self.self_bin, &mcp_socket, &grant_file);
+        let exe_in_sandbox = builder.executable(&self.executable, "codex");
+        let mut cmd = builder.into_command(&exe_in_sandbox);
+        cmd.args([
             "-c",
-            &format!("mcp_servers.{CANARY_SERVER}.command=\"{SANDBOX_CAOR}\""),
+            &format!("mcp_servers.{CANARY_SERVER}.command=\"{}\"", bridge.binary),
             "-c",
             &format!("mcp_servers.{CANARY_SERVER}.args=[\"mcp-scoped\", \"{ops}\"]"),
             "-c",

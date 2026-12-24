@@ -311,9 +311,11 @@ pub fn directory(path: &Path) -> Result<File> {
 use std::os::fd::AsRawFd;
 
 pub fn from_dir(dir: &File, name: &str) -> std::path::PathBuf {
-    Path::new("/proc/self/fd")
-        .join(dir.as_raw_fd().to_string())
-        .join(name)
+    #[cfg(target_os = "linux")]
+    let base = Path::new("/proc/self/fd");
+    #[cfg(target_os = "macos")]
+    let base = Path::new("/dev/fd");
+    base.join(dir.as_raw_fd().to_string()).join(name)
 }
 
 pub struct ArtifactFile {

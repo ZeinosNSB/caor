@@ -16,6 +16,209 @@ pub const SANDBOX_GRANT_FILE: &str = "/probe/grant";
 pub const ENV_AGENT_SOCK: &str = "CAOR_AGENT_SOCK";
 pub const ENV_GRANT_FILE: &str = "CAOR_GRANT_FILE";
 pub const DEFAULT_SANDBOX_PATH: &str = "/usr/bin";
+#[cfg(target_os = "macos")]
+pub const DEFAULT_HOST_PATH: &str =
+    "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IsolationPolicy {
+    BwrapLinuxV2,
+    HostUnsandboxedMacOsV1,
+}
+
+impl IsolationPolicy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BwrapLinuxV2 => "bwrap-linux-host-tools-v2",
+            Self::HostUnsandboxedMacOsV1 => "host-unsandboxed-macos-v1",
+        }
+    }
+}
+
+pub fn current_policy() -> IsolationPolicy {
+    #[cfg(target_os = "macos")]
+    {
+        IsolationPolicy::HostUnsandboxedMacOsV1
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        IsolationPolicy::BwrapLinuxV2
+    }
+}
+
+pub struct AgentBridgePaths {
+    pub binary: String,
+    pub socket: String,
+    pub grant_file: String,
+}
+
+pub struct LaunchBuilder {
+    network: bool,
+    extra_sys_paths: Vec<String>,
+    dirs: Vec<String>,
+    binds: Vec<(PathBuf, PathBuf)>,
+    ro_binds: Vec<(PathBuf, PathBuf)>,
+    envs: Vec<(String, String)>,
+    chdir: Option<String>,
+}
+
+impl LaunchBuilder {
+    pub fn offline() -> Self {
+        Self {
+            network: false,
+            extra_sys_paths: Vec::new(),
+            dirs: Vec::new(),
+            binds: Vec::new(),
+            ro_binds: Vec::new(),
+            envs: Vec::new(),
+            chdir: None,
+        }
+    }
+
+    pub fn online(extra_sys_paths: &[&str]) -> Self {
+        Self {
+            network: true,
+            extra_sys_paths: extra_sys_paths.iter().map(|s| (*s).to_owned()).collect(),
+            dirs: Vec::new(),
+            binds: Vec::new(),
+            ro_binds: Vec::new(),
+            envs: Vec::new(),
+            chdir: None,
+        }
+    }
+
+    pub fn dir(&mut self, path: impl Into<String>) -> &mut Self {
+        self.dirs.push(path.into());
+        self
+    }
+
+    pub fn bind(&mut self, src: impl Into<PathBuf>, dst: impl Into<PathBuf>) -> &mut Self {
+        self.binds.push((src.into(), dst.into()));
+        self
+    }
+
+    pub fn ro_bind(&mut self, src: impl Into<PathBuf>, dst: impl Into<PathBuf>) -> &mut Self {
+        self.ro_binds.push((src.into(), dst.into()));
+        self
+    }
+
+    pub fn env(&mut self, key: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.envs.push((key.into(), value.into()));
+        self
+    }
+
+    pub fn chdir(&mut self, path: impl Into<String>) -> &mut Self {
+        self.chdir = Some(path.into());
+        self
+    }
+
+    pub fn executable(&mut self, path: &Path, name: &str) -> PathBuf {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = name;
+            path.to_path_buf()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if path.starts_with("/usr") && path.canonicalize().is_ok_and(|p| p.starts_with("/usr"))
+            {
+                return path.to_path_buf();
+            }
+            let destination = Path::new("/probe").join(name);
+            self.ro_binds
+                .push((path.to_path_buf(), destination.clone()));
+            destination
+        }
+    }
+
+    pub fn agent_bridge(
+        &mut self,
+        self_bin: &Path,
+        socket: &Path,
+        grant_file: &Path,
+    ) -> AgentBridgePaths {
+        #[cfg(target_os = "macos")]
+        {
+            let binary = self_bin.to_string_lossy().into_owned();
+            let sock = socket.to_string_lossy().into_owned();
+            let grant = grant_file.to_string_lossy().into_owned();
+            self.env(ENV_AGENT_SOCK, sock.clone());
+            self.env(ENV_GRANT_FILE, grant.clone());
+            AgentBridgePaths {
+                binary,
+                socket: sock,
+                grant_file: grant,
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.env(ENV_AGENT_SOCK, SANDBOX_AGENT_SOCK);
+            self.env(ENV_GRANT_FILE, SANDBOX_GRANT_FILE);
+            self.ro_bind(grant_file, SANDBOX_GRANT_FILE);
+            self.ro_bind(self_bin, SANDBOX_CAOR);
+            self.ro_bind(socket, SANDBOX_AGENT_SOCK);
+            AgentBridgePaths {
+                binary: SANDBOX_CAOR.to_owned(),
+                socket: SANDBOX_AGENT_SOCK.to_owned(),
+                grant_file: SANDBOX_GRANT_FILE.to_owned(),
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn into_command(self, program: &Path) -> Command {
+        let extra_sys: Vec<&str> = self.extra_sys_paths.iter().map(String::as_str).collect();
+        let mut command = if self.network {
+            online_sandbox(&extra_sys)
+        } else {
+            offline_sandbox()
+        };
+        for dir in &self.dirs {
+            command.args(["--dir", dir]);
+        }
+        for (src, dst) in &self.binds {
+            command.arg("--bind").arg(src).arg(dst);
+        }
+        for (src, dst) in &self.ro_binds {
+            command.arg("--ro-bind").arg(src).arg(dst);
+        }
+        for (key, value) in &self.envs {
+            command.args(["--setenv", key, value]);
+        }
+        if let Some(dir) = &self.chdir {
+            command.args(["--chdir", dir]);
+        }
+        command.arg(program);
+        command
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn into_command(self, program: &Path) -> Command {
+        let mut command = Command::new(program);
+        command.env_clear();
+        let mut has_path = false;
+        for (key, value) in &self.envs {
+            if key == "PATH" {
+                has_path = true;
+                let merged = if value == DEFAULT_SANDBOX_PATH {
+                    DEFAULT_HOST_PATH
+                } else {
+                    value.as_str()
+                };
+                command.env(key, merged);
+            } else {
+                command.env(key, value);
+            }
+        }
+        if !has_path {
+            command.env("PATH", DEFAULT_HOST_PATH);
+        }
+        if let Some(dir) = &self.chdir {
+            command.current_dir(dir);
+        }
+        command
+    }
+}
 
 const NETWORK_SYS_PATHS: &[&str] = &[
     "/etc/hosts",
@@ -168,25 +371,24 @@ pub fn probe_version_with_env(
         }
     }
 
-    let mut sandbox = offline_sandbox();
-    sandbox.args(["--dir", SANDBOX_HOME]);
+    let mut builder = LaunchBuilder::offline();
+    builder.dir(SANDBOX_HOME);
     for dir in extra_dirs {
-        sandbox.args(["--dir", dir]);
+        builder.dir(*dir);
     }
     if name == "claude" && Path::new("/opt/claude-code").is_dir() {
-        sandbox.args(["--ro-bind", "/opt/claude-code", "/opt/claude-code"]);
+        builder.ro_bind("/opt/claude-code", "/opt/claude-code");
     }
-    sandbox.args(["--setenv", "HOME", SANDBOX_HOME]).args([
-        "--setenv",
-        "PATH",
-        DEFAULT_SANDBOX_PATH,
-    ]);
+    builder
+        .env("HOME", SANDBOX_HOME)
+        .env("PATH", DEFAULT_SANDBOX_PATH);
     for (key, value) in extra_env {
-        sandbox.args(["--setenv", key, value]);
+        builder.env(*key, *value);
     }
-    sandbox.args(["--chdir", "/tmp"]);
-    let executable = sandbox_executable(&mut sandbox, path, name);
-    sandbox.arg(executable).arg("--version");
+    builder.chdir("/tmp");
+    let executable = builder.executable(path, name);
+    let mut sandbox = builder.into_command(&executable);
+    sandbox.arg("--version");
     let version = version_reply(&mut sandbox)?;
     let stored_at = Instant::now();
     {

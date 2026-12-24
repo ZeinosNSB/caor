@@ -440,7 +440,7 @@ pub fn release(root: &Path, expected_generation: &str, reason: &str) -> Result<V
                 VALUES (?1,?2,?3,?4,?5)",
         params![
             expected_generation,
-            format!("local-uid:{}", fs::metadata("/proc/self")?.uid()),
+            format!("local-uid:{}", caor_runtime::sys::effective_uid()),
             reason,
             inventory.to_string(),
             contract,
@@ -458,8 +458,6 @@ pub fn release(root: &Path, expected_generation: &str, reason: &str) -> Result<V
     }
     Ok(json!({"ok":true,"history":history.id,"holds_preserved":true}))
 }
-
-use std::os::unix::fs::MetadataExt;
 
 fn failpoint(point: &str) -> Result<()> {
     if cfg!(debug_assertions) && std::env::var("CAOR_TEST_RESTORE_FAILURE").as_deref() == Ok(point)

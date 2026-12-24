@@ -94,102 +94,141 @@ pub fn run(
         .set_permissions(fs::Permissions::from_mode(0o500))?;
     // Close the writable descriptor before execution to avoid ETXTBSY.
     let wrapper = wrapper.into_temp_path();
-    let mut command = Command::new(crate::process::resolve_bwrap());
-    command
-        .env_clear()
-        .args([
-            "--unshare-all",
-            "--unshare-user",
-            "--disable-userns",
-            "--die-with-parent",
-            "--new-session",
-            "--cap-drop",
-            "ALL",
-            "--clearenv",
-            "--ro-bind",
-            "/usr/bin",
-            "/usr/bin",
-            "--ro-bind",
-            "/usr/lib",
-            "/usr/lib",
-            "--ro-bind-try",
-            "/usr/lib64",
-            "/usr/lib64",
-            "--ro-bind-try",
-            "/usr/share",
-            "/usr/share",
-            "--ro-bind",
-            "/bin",
-            "/bin",
-            "--ro-bind",
-            "/lib",
-            "/lib",
-            "--ro-bind-try",
-            "/lib64",
-            "/lib64",
-            "--dev",
-            "/dev",
-            "--remount-ro",
-            "/dev",
-            "--proc",
-            "/proc",
-            "--size",
-            SCRATCH_LIMIT,
-            "--tmpfs",
-            "/scratch",
-            "--dir",
-            "/scratch/home",
-            "--dir",
-            "/scratch/tmp",
-            "--dir",
-            "/scratch/cache",
-            "--setenv",
-            "PATH",
-            "/usr/bin:/bin",
-            "--setenv",
-            "LANG",
-            "C.UTF-8",
-            "--setenv",
-            "HOME",
-            "/scratch/home",
-            "--setenv",
-            "TMPDIR",
-            "/scratch/tmp",
-            "--setenv",
-            "XDG_CACHE_HOME",
-            "/scratch/cache",
-            "--setenv",
-            "PYTHONDONTWRITEBYTECODE",
-            "1",
-            "--setenv",
-            "TZ",
-            "UTC",
-            "--chdir",
-            "/scratch",
-        ])
-        .arg("--ro-bind")
-        .arg(input)
-        .arg("/input")
-        .arg("--ro-bind")
-        .arg(wrapper.as_os_str())
-        .arg("/verification-runner")
-        .args(["--remount-ro", "/", "--remount-ro", "/proc"])
-        .args(["--", "/verification-runner"])
-        .arg(fs::read_link("/proc/self/ns/mnt")?)
-        .args(argv)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    #[cfg(target_os = "linux")]
+    let mut command = {
+        let mut command = Command::new(crate::process::resolve_bwrap());
+        command
+            .env_clear()
+            .args([
+                "--unshare-all",
+                "--unshare-user",
+                "--disable-userns",
+                "--die-with-parent",
+                "--new-session",
+                "--cap-drop",
+                "ALL",
+                "--clearenv",
+                "--ro-bind",
+                "/usr/bin",
+                "/usr/bin",
+                "--ro-bind",
+                "/usr/lib",
+                "/usr/lib",
+                "--ro-bind-try",
+                "/usr/lib64",
+                "/usr/lib64",
+                "--ro-bind-try",
+                "/usr/share",
+                "/usr/share",
+                "--ro-bind",
+                "/bin",
+                "/bin",
+                "--ro-bind",
+                "/lib",
+                "/lib",
+                "--ro-bind-try",
+                "/lib64",
+                "/lib64",
+                "--dev",
+                "/dev",
+                "--remount-ro",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--size",
+                SCRATCH_LIMIT,
+                "--tmpfs",
+                "/scratch",
+                "--dir",
+                "/scratch/home",
+                "--dir",
+                "/scratch/tmp",
+                "--dir",
+                "/scratch/cache",
+                "--setenv",
+                "PATH",
+                "/usr/bin:/bin",
+                "--setenv",
+                "LANG",
+                "C.UTF-8",
+                "--setenv",
+                "HOME",
+                "/scratch/home",
+                "--setenv",
+                "TMPDIR",
+                "/scratch/tmp",
+                "--setenv",
+                "XDG_CACHE_HOME",
+                "/scratch/cache",
+                "--setenv",
+                "PYTHONDONTWRITEBYTECODE",
+                "1",
+                "--setenv",
+                "TZ",
+                "UTC",
+                "--chdir",
+                "/scratch",
+            ])
+            .arg("--ro-bind")
+            .arg(input)
+            .arg("/input")
+            .arg("--ro-bind")
+            .arg(wrapper.as_os_str())
+            .arg("/verification-runner")
+            .args(["--remount-ro", "/", "--remount-ro", "/proc"])
+            .args(["--", "/verification-runner"])
+            .arg(fs::read_link("/proc/self/ns/mnt")?)
+            .args(argv)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let (mut command, _scratch_guard) = {
+        let scratch = tempfile::tempdir()?;
+        let home = scratch.path().join("home");
+        let tmp = scratch.path().join("tmp");
+        let cache = scratch.path().join("cache");
+        fs::create_dir_all(&home)?;
+        fs::create_dir_all(&tmp)?;
+        fs::create_dir_all(&cache)?;
+        let mut command = Command::new(wrapper.as_os_str());
+        command
+            .env_clear()
+            .env("PATH", crate::process::DEFAULT_HOST_PATH)
+            .env("LANG", "C.UTF-8")
+            .env("HOME", &home)
+            .env("TMPDIR", &tmp)
+            .env("XDG_CACHE_HOME", &cache)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("TZ", "UTC")
+            .current_dir(scratch.path())
+            .arg("host-unsandboxed-macos-v1")
+            .args(argv)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let _ = input;
+        (command, scratch)
+    };
     crate::managed::seal_child_handles(&mut command);
-    // The tmpfs bounds total writable bytes. These limits apply to each
+    // The tmpfs bounds total writable bytes on Linux. These limits apply to each
     // process and are inherited; no cgroup-wide CPU/memory claim is made.
     unsafe {
         command.pre_exec(|| {
-            for (resource, limit) in [
+            #[cfg(target_os = "linux")]
+            let limits = [
                 (libc::RLIMIT_FSIZE, 32 * 1024 * 1024),
                 (libc::RLIMIT_NOFILE, 256),
                 (libc::RLIMIT_AS, 1024 * 1024 * 1024),
-            ] {
+            ];
+            #[cfg(not(target_os = "linux"))]
+            let limits = [
+                (libc::RLIMIT_FSIZE, 32 * 1024 * 1024),
+                (libc::RLIMIT_NOFILE, 256),
+            ];
+            for (resource, limit) in limits {
                 let value = libc::rlimit {
                     rlim_cur: limit,
                     rlim_max: limit,

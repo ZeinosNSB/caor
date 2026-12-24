@@ -92,8 +92,9 @@ fn check(argv: &[OsString]) -> io::Result<i32> {
         .current_dir(candidate)
         .stdin(Stdio::null())
         .status()?;
-    // PID 1 is Bubblewrap's reaper. A live child makes the evidence incomplete
+    // PID 1 is Bubblewrap's reaper on Linux. A live child makes the evidence incomplete
     // even if the namespace subsequently removes the child.
+    #[cfg(target_os = "linux")]
     for entry in fs::read_dir("/proc")? {
         if let Ok(pid) = entry?.file_name().to_string_lossy().parse::<u32>()
             && pid != 1
@@ -115,9 +116,12 @@ fn check(argv: &[OsString]) -> io::Result<i32> {
 }
 
 fn run(host_mount_namespace: &Path, argv: &[OsString]) -> i32 {
+    #[cfg(target_os = "linux")]
     if !fs::read_link("/proc/self/ns/mnt").is_ok_and(|ns| ns != host_mount_namespace) {
         return 204;
     }
+    #[cfg(not(target_os = "linux"))]
+    let _ = host_mount_namespace;
     check(argv).unwrap_or_else(|error| match error.kind() {
         io::ErrorKind::FileTooLarge | io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
             205

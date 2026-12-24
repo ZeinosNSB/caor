@@ -10,8 +10,9 @@ pub fn effective_uid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// Verifies via `SO_PEERCRED` that the connected Unix socket peer shares the
-/// current process's effective UID.
+/// Verifies that the connected Unix socket peer shares the current process's
+/// effective UID (`SO_PEERCRED` on Linux, `getpeereid` on macOS).
+#[cfg(target_os = "linux")]
 pub fn check_peer_same_uid(stream: &UnixStream) -> Result<()> {
     let mut credentials: libc::ucred = unsafe { std::mem::zeroed() };
     let mut len = std::mem::size_of_val(&credentials) as libc::socklen_t;
@@ -28,6 +29,20 @@ pub fn check_peer_same_uid(stream: &UnixStream) -> Result<()> {
         rc == 0
             && len as usize == std::mem::size_of_val(&credentials)
             && credentials.uid == effective_uid(),
+        "unexpected local IPC peer UID"
+    );
+    Ok(())
+}
+
+/// Verifies that the connected Unix socket peer shares the current process's
+/// effective UID (`SO_PEERCRED` on Linux, `getpeereid` on macOS).
+#[cfg(target_os = "macos")]
+pub fn check_peer_same_uid(stream: &UnixStream) -> Result<()> {
+    let mut uid: libc::uid_t = 0;
+    let mut gid: libc::gid_t = 0;
+    let rc = unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) };
+    ensure!(
+        rc == 0 && uid == effective_uid(),
         "unexpected local IPC peer UID"
     );
     Ok(())

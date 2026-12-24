@@ -20,9 +20,8 @@ use crate::provider_runs::Run;
 use caor_engine::engine::{Engine, FakeProvider};
 use caor_runtime::managed::{AfterProviderSpawn, OutputProcess};
 use caor_runtime::process::{
-    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, SANDBOX_AGENT_SOCK, SANDBOX_CAOR,
-    SANDBOX_GRANT_FILE, SANDBOX_HOME, mount_agent_bridge, offline_sandbox, online_sandbox,
-    probe_version, resolve_executable, sandbox_executable,
+    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, LaunchBuilder, SANDBOX_HOME,
+    probe_version, resolve_executable,
 };
 
 const AGY_SERVER: &str = "orchestration_engine";
@@ -285,53 +284,55 @@ impl Config {
                 .open(&grant_file)?
                 .write_all(run.token.as_bytes())?;
         }
+        let mut builder = if self.spec.mode == "managed_native_readonly" {
+            LaunchBuilder::online(&[])
+        } else {
+            LaunchBuilder::offline()
+        };
+
+        let bridge = builder.agent_bridge(&self.self_bin, &mcp_sock_path, &grant_file);
         fs::write(
             cfg_dir.join("mcp_config.json"),
             serde_json::to_vec(&json!({
                 "mcpServers": {
                     AGY_SERVER: {
-                        "command": SANDBOX_CAOR,
+                        "command": bridge.binary,
                         "args": ["mcp-scoped", ops],
                         "tools": eager_tools,
                         "env": {
-                            ENV_AGENT_SOCK: SANDBOX_AGENT_SOCK,
-                            ENV_GRANT_FILE: SANDBOX_GRANT_FILE,
+                            ENV_AGENT_SOCK: bridge.socket,
+                            ENV_GRANT_FILE: bridge.grant_file,
                         }
                     }
                 }
             }))?,
         )?;
 
-        let mut cmd = if self.spec.mode == "managed_native_readonly" {
-            online_sandbox(&[])
-        } else {
-            offline_sandbox()
-        };
-
-        cmd.arg("--bind")
-            .arg(&home)
-            .arg(SANDBOX_HOME)
-            .args(["--setenv", "HOME", SANDBOX_HOME])
-            .args(["--setenv", "PATH", DEFAULT_SANDBOX_PATH]);
+        builder
+            .bind(&home, SANDBOX_HOME)
+            .env("HOME", SANDBOX_HOME)
+            .env("PATH", DEFAULT_SANDBOX_PATH)
+            .chdir("/tmp");
         if let Some(ref token_path) = self.spec.auth_token_path
             && token_path.is_file()
         {
-            cmd.arg("--ro-bind")
-                .arg(token_path)
-                .arg("/home/probe/.gemini/antigravity-cli/antigravity-oauth-token");
+            builder.ro_bind(
+                token_path,
+                "/home/probe/.gemini/antigravity-cli/antigravity-oauth-token",
+            );
         }
         if let Some(ref id_path) = self.spec.installation_id_path
             && id_path.is_file()
         {
-            cmd.arg("--ro-bind")
-                .arg(id_path)
-                .arg("/home/probe/.gemini/antigravity-cli/installation_id");
+            builder.ro_bind(
+                id_path,
+                "/home/probe/.gemini/antigravity-cli/installation_id",
+            );
         }
 
-        let exe_in_sandbox = sandbox_executable(&mut cmd, &self.executable, "agy");
-        mount_agent_bridge(&mut cmd, &self.self_bin, &mcp_sock_path, &grant_file);
-
-        cmd.args(["--chdir", "/tmp"]).arg(&exe_in_sandbox).args([
+        let exe_in_sandbox = builder.executable(&self.executable, "agy");
+        let mut cmd = builder.into_command(&exe_in_sandbox);
+        cmd.args([
             "acp",
             "--stdio",
             "--sandbox",

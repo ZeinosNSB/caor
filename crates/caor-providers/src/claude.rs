@@ -18,9 +18,8 @@ use caor_engine::engine::{Engine, FakeProvider};
 use caor_engine::protocol::ProviderId;
 use caor_runtime::managed::OutputProcess;
 use caor_runtime::process::{
-    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, SANDBOX_AGENT_SOCK, SANDBOX_CAOR,
-    SANDBOX_GRANT_FILE, SANDBOX_HOME, mount_agent_bridge, offline_sandbox, online_sandbox,
-    probe_version, resolve_executable, sandbox_executable,
+    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, LaunchBuilder, SANDBOX_HOME,
+    probe_version, resolve_executable,
 };
 
 const CLAUDE_SERVER: &str = "orchestration_engine";
@@ -275,69 +274,66 @@ impl Config {
         };
 
         let mcp_config_path = root.path().join("mcp_config.json");
+        let mut builder = if mode == Mode::TrustedNative {
+            LaunchBuilder::online(&[])
+        } else {
+            LaunchBuilder::offline()
+        };
+        let bridge = builder.agent_bridge(&self.self_bin, &mcp_sock_path, &grant_file);
         fs::write(
             &mcp_config_path,
             serde_json::to_vec(&json!({
                 "mcpServers": {
                     CLAUDE_SERVER: {
-                        "command": SANDBOX_CAOR,
+                        "command": bridge.binary,
                         "args": ["mcp-scoped", ops],
                         "env": {
-                            ENV_AGENT_SOCK: SANDBOX_AGENT_SOCK,
-                            ENV_GRANT_FILE: SANDBOX_GRANT_FILE,
+                            ENV_AGENT_SOCK: bridge.socket,
+                            ENV_GRANT_FILE: bridge.grant_file,
                         }
                     }
                 }
             }))?,
         )?;
-
-        let mut cmd = if mode == Mode::TrustedNative {
-            online_sandbox(&[])
-        } else {
-            offline_sandbox()
-        };
-        cmd.arg("--bind")
-            .arg(&home)
-            .arg(SANDBOX_HOME)
-            .args(["--setenv", "HOME", SANDBOX_HOME])
-            .args(["--setenv", "PATH", DEFAULT_SANDBOX_PATH])
-            .arg("--ro-bind")
-            .arg(&mcp_config_path)
-            .arg("/tmp/mcp_config.json");
+        #[cfg(target_os = "macos")]
+        let mcp_config_arg = mcp_config_path.to_string_lossy().into_owned();
+        #[cfg(not(target_os = "macos"))]
+        let mcp_config_arg = "/tmp/mcp_config.json".to_owned();
+        builder
+            .bind(&home, SANDBOX_HOME)
+            .env("HOME", SANDBOX_HOME)
+            .env("PATH", DEFAULT_SANDBOX_PATH)
+            .ro_bind(&mcp_config_path, "/tmp/mcp_config.json")
+            .chdir("/tmp");
 
         if mode == Mode::TrustedNative
             && let Some(ref cfg_dir) = self.spec.config_dir
         {
             let target_dir = format!("{SANDBOX_HOME}/.claude");
-            cmd.arg("--ro-bind").arg(cfg_dir).arg(&target_dir).args([
-                "--setenv",
-                "CLAUDE_CONFIG_DIR",
-                &target_dir,
-            ]);
+            builder
+                .ro_bind(cfg_dir, &target_dir)
+                .env("CLAUDE_CONFIG_DIR", target_dir);
         }
 
-        let exe_in_sandbox = sandbox_executable(&mut cmd, &self.executable, "claude");
+        let exe_in_sandbox = builder.executable(&self.executable, "claude");
         if Path::new("/opt/claude-code").is_dir() {
-            cmd.args(["--ro-bind", "/opt/claude-code", "/opt/claude-code"]);
+            builder.ro_bind("/opt/claude-code", "/opt/claude-code");
         }
-        mount_agent_bridge(&mut cmd, &self.self_bin, &mcp_sock_path, &grant_file);
-
-        cmd.args(["--chdir", "/tmp"])
-            .arg(&exe_in_sandbox)
-            .args([
-                "-p",
-                "--no-session-persistence",
-                "--input-format",
-                "text",
-                "--output-format",
-                "stream-json",
-                "--verbose",
-                "--strict-mcp-config",
-                "--mcp-config",
-                "/tmp/mcp_config.json",
-                "--max-turns",
-            ])
-            .arg(self.spec.max_turns.to_string());
+        let mut cmd = builder.into_command(&exe_in_sandbox);
+        cmd.args([
+            "-p",
+            "--no-session-persistence",
+            "--input-format",
+            "text",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--strict-mcp-config",
+            "--mcp-config",
+            &mcp_config_arg,
+            "--max-turns",
+        ])
+        .arg(self.spec.max_turns.to_string());
 
         if let Some(model) = self.spec.model.as_deref().filter(|m| !m.is_empty()) {
             cmd.args(["--model", model]);

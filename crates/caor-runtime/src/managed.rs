@@ -127,8 +127,18 @@ mod tests {
         assert!(fd >= 1000);
         let inherited = unsafe { OwnedFd::from_raw_fd(fd) };
         let fd = inherited.as_raw_fd().to_string();
+        #[cfg(target_os = "linux")]
+        let (exists_cmd, closed_cmd) = (
+            "test -e /proc/$$/fd/\"$1\"",
+            "test ! -e /proc/$$/fd/\"$1\" && test \"$(ulimit -Sc)\" = 0 && test \"$(ulimit -Hc)\" = 0",
+        );
+        #[cfg(target_os = "macos")]
+        let (exists_cmd, closed_cmd) = (
+            "test -e /dev/fd/\"$1\"",
+            "test ! -e /dev/fd/\"$1\" && test \"$(ulimit -Sc)\" = 0 && test \"$(ulimit -Hc)\" = 0",
+        );
         let control = Command::new("/bin/bash")
-            .args(["-c", "test -e /proc/$$/fd/\"$1\"", "fd-control", &fd])
+            .args(["-c", exists_cmd, "fd-control", &fd])
             .status()
             .unwrap();
         assert!(
@@ -136,12 +146,7 @@ mod tests {
             "the unsealed child must inherit the test FD"
         );
         let mut cmd = Command::new("/bin/bash");
-        cmd.args([
-            "-c",
-            "test ! -e /proc/$$/fd/\"$1\" && test \"$(ulimit -Sc)\" = 0 && test \"$(ulimit -Hc)\" = 0",
-            "sealed-check",
-            &fd,
-        ]);
+        cmd.args(["-c", closed_cmd, "sealed-check", &fd]);
         let mut launched = OutputProcess::spawn(&mut cmd, Stdio::null()).unwrap();
         assert!(
             launched
