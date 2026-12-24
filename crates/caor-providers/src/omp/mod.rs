@@ -464,7 +464,7 @@ impl Config {
         fake: Arc<FakeProvider>,
     ) -> Result<Invocation> {
         let root = tempfile::Builder::new()
-            .prefix("omp-ade-")
+            .prefix("omp-caor-")
             .tempdir_in(state)?;
         fs::set_permissions(root.path(), Permissions::from_mode(0o700))?;
         for name in ["fixture", "work", "home", "home/run", "relay"] {

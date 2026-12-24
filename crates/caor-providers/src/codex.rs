@@ -111,7 +111,7 @@ impl Config {
             &[("CODEX_HOME", "/home/probe/.codex")],
         );
         let root = tempfile::Builder::new()
-            .prefix("codex-ade-")
+            .prefix("codex-caor-")
             .tempdir_in(state)?;
         fs::set_permissions(root.path(), Permissions::from_mode(0o700))?;
         let grant_file = root.path().join("grant");

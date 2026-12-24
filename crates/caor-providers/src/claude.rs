@@ -98,7 +98,7 @@ impl Config {
 
         let cli_version = probe_version(&self.executable, "claude");
         let root = tempfile::Builder::new()
-            .prefix("claude-ade-")
+            .prefix("claude-caor-")
             .tempdir_in(state)?;
         fs::set_permissions(root.path(), Permissions::from_mode(0o700))?;
         let home = root.path().join("home");
