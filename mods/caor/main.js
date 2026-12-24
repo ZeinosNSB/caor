@@ -5,7 +5,7 @@ const PENDING_KEY = "orchestration.operator.pending.v1";
 const BRIDGE_KEY = "orchestration.operator.bridge.pending.v1";
 const STATE_KEY = "orchestration.operator.bridge.state.v1";
 const BRIDGE_LIMIT = 8;
-const PROVIDER_NAMES = { omp: "OMP", codex: "Codex", antigravity: "Antigravity" };
+const PROVIDER_NAMES = { omp: "OMP", codex: "Codex", antigravity: "Antigravity", claude: "Claude" };
 const OBJECTIVE_TEXT_LIMIT = 2048;
 const OBJECTIVE_TEMPLATES = {
   read_only: {
@@ -37,6 +37,22 @@ function bridgePath(raw) {
   return /^\/[^\n\r\0]+\/caor$/.test(path || "") ? path : null;
 }
 
+function parseRemoteConfig(raw) {
+  if (!raw) return null;
+  try {
+    const cfg = JSON.parse(raw);
+    const machine = typeof cfg?.machine === "string" ? cfg.machine.trim() : "";
+    const home = typeof cfg?.remote_app_home === "string" ? cfg.remote_app_home.trim().replace(/\/+$/, "") : "";
+    if (!machine || /[\u0000-\u001f\u007f]/.test(machine)) return null;
+    if (!home.startsWith("/") || /[\n\r\0]/.test(home) || home.split("/").includes("..")) return null;
+    const binary = cfg?.binary === undefined || cfg?.binary === null ? null : bridgePath(cfg.binary);
+    if (cfg?.binary !== undefined && cfg?.binary !== null && !binary) return null;
+    return { machine, home, binary };
+  } catch {
+    return null;
+  }
+}
+
 function isFresh(snapshot) {
   const remaining = snapshot?.expires_at_ms - Date.now();
   return snapshot?.schema === 1 && remaining > 0 && remaining <= 4000
@@ -44,9 +60,9 @@ function isFresh(snapshot) {
     && Array.isArray(snapshot.runtime?.panes) && Array.isArray(snapshot.tasks);
 }
 
-function nativePane(row) {
+function nativePane(row, machine = null) {
   if (!row || !/^t[0-9]+$/.test(row.address)) return null;
-  const space = spaces().find((item) => item.machine === null && item.id === row.space);
+  const space = spaces().find((item) => item.machine === machine && item.id === row.space);
   const tab = space?.tabs.find((item) => item.id === row.tab);
   if (!tab) return null;
   const matching = panes().filter((pane) =>
@@ -77,8 +93,29 @@ export default class Orchestration extends View {
   static sameHistory = sameHistory;
   static validOperatorText = validObjectiveText;
 
+  transportMachine() {
+    return this.remoteMachine ?? null;
+  }
+
   transportHome() {
-    return appHome();
+    return this.remoteHome ?? appHome();
+  }
+
+  readTransportFile(path) {
+    const on = this.transportMachine();
+    return on ? readTextFile(path, { on }) : readTextFile(path);
+  }
+
+  async writeTransportFile(path, text) {
+    const on = this.transportMachine();
+    if (!on) return writeTextFile(path, text, null);
+    const result = await exec(
+      "/bin/sh",
+      ["-c", 'umask 077; set -C; printf "%s" "$2" > "$1"', "caor-draft", path, text],
+      { on, timeout: 5000 },
+    );
+    if (result.code !== 0) throw new Error("could not write remote draft");
+    return null;
   }
 
   init(_props, cx) {
@@ -103,20 +140,39 @@ export default class Orchestration extends View {
     this.retiredPublishers = [];
     this.bridgeStates = {};
     this.bridgeSubmitting = null;
+    this.remoteMachine = null;
+    this.remoteHome = null;
     if (checking()) return;
-    const path = this.transportHome() + "/p1-projection.json";
-    const receiptPath = this.transportHome() + "/operator-app-receipt.json";
+    const remoteReady = (async () => {
+      try {
+        const raw = await readTextFile(appHome() + "/caor-remote.json");
+        const remote = parseRemoteConfig(raw);
+        if (remote) {
+          this.remoteMachine = remote.machine;
+          this.remoteHome = remote.home;
+          if (remote.binary) {
+            this.bridgeConfigured = true;
+            this.bridgeBinary = remote.binary;
+          }
+        }
+      } catch {
+        // Absent or invalid remote config keeps local mode.
+      }
+    })();
     this._refreshNow = () => {
       if (this.refresh) return this.refresh;
       this.refresh = (async () => {
+        await remoteReady;
+        const path = this.transportHome() + "/p1-projection.json";
+        const receiptPath = this.transportHome() + "/operator-app-receipt.json";
         try {
-          const raw = await readTextFile(path);
+          const raw = await this.readTransportFile(path);
           this.updateProjection(raw === null ? null : JSON.parse(raw));
         } catch {
           this.snapshot = null;
         }
         try {
-          const raw = await readTextFile(receiptPath);
+          const raw = await this.readTransportFile(receiptPath);
           if (raw !== null) await this.observeReceipt(JSON.parse(raw));
         } catch {
           // Receipt read failure leaves the command pending.
@@ -133,12 +189,15 @@ export default class Orchestration extends View {
       }
     });
     cx.spawn(async (task) => {
-      try {
-        const config = await readTextFile(this.transportHome() + "/operator-bridge-binary");
-        this.bridgeConfigured = config !== null;
-        this.bridgeBinary = bridgePath(config);
-      } catch {
-        this.bridgeConfigured = true;
+      await remoteReady;
+      if (this.bridgeBinary === null) {
+        try {
+          const config = await this.readTransportFile(this.transportHome() + "/operator-bridge-binary");
+          this.bridgeConfigured = config !== null;
+          this.bridgeBinary = bridgePath(config);
+        } catch {
+          this.bridgeConfigured = true;
+        }
       }
       for (;;) {
         await this.refreshBridge();
@@ -282,8 +341,9 @@ export default class Orchestration extends View {
   async bridgeCall(action, id, original) {
     const args = ["app-command", action, this.transportHome(), id];
     if (original) args.push(original.state_id, original.lineage_id, original.generation);
-    const execution = await exec(this.bridgeBinary, args, { on: null, timeout: 2000 });
-    if (execution.code !== 0) throw new Error("local bridge did not confirm request");
+    const on = this.transportMachine();
+    const execution = await exec(this.bridgeBinary, args, { on, timeout: on ? 5000 : 2000 });
+    if (execution.code !== 0) throw new Error("bridge did not confirm request");
     const response = JSON.parse(execution.stdout);
     if (response.request_id !== id) throw new Error("bridge request ID mismatch");
     return response;
@@ -369,7 +429,7 @@ export default class Orchestration extends View {
     this.journal.setItem(STATE_KEY, JSON.stringify([packet.history.state_id, packet.history.lineage_id]));
     try {
       await this.journal.flush();
-      await writeTextFile(this.transportHome() + "/operator-bridge-draft-" + id, draft, null);
+      await this.writeTransportFile(this.transportHome() + "/operator-bridge-draft-" + id, draft);
       const response = await this.bridgeCall("submit", id);
       if (this.publisherEpoch !== publisher_epoch || !sameHistory(this.snapshot?.history, packet.history)) return;
       if (response.ok && !sameHistory(response.history, packet.history)) return;
@@ -411,14 +471,14 @@ export default class Orchestration extends View {
     }));
     try {
       await this.journal.flush();
-      await writeTextFile(draft, JSON.stringify(req), null);
-      const result = await exec("/usr/bin/ln", ["-T", "--", draft, home + "/operator-spool.json"]);
+      await this.writeTransportFile(draft, JSON.stringify(req));
+      const result = await exec("/usr/bin/ln", ["-T", "--", draft, home + "/operator-spool.json"], { on: this.transportMachine() });
       if (result.code !== 0) throw new Error("could not publish Operator command");
     } catch {
       this.lastReceipt = { ok: false, error: { code: "OUTCOME_UNKNOWN", message: "Submission could not be confirmed. Inspect state before submitting again." } };
     } finally {
       try {
-        await exec("/usr/bin/rm", ["-f", "--", draft]);
+        await exec("/usr/bin/rm", ["-f", "--", draft], { on: this.transportMachine() });
       } catch {
         // The engine only accepts the published path, never a draft.
       }
@@ -428,7 +488,7 @@ export default class Orchestration extends View {
   focusRole(role) {
     if (!isFresh(this.snapshot)) return;
     const row = this.snapshot.runtime.panes.find((pin) => pin.role === role);
-    const pane = nativePane(row);
+    const pane = nativePane(row, this.transportMachine());
     if (pane) run("pane.focus", { terminal: pane.terminal });
   }
 
