@@ -405,9 +405,10 @@ fn dispatch_pending_supervisor(
             ProviderId::Claude
         }
         "omp"
-            if admitted
-                && lifecycle_mode == "managed_offline"
-                && runtime.omp.as_ref().is_some_and(|c| c.auto_dispatch) =>
+            if runtime.omp.as_ref().is_some_and(|c| {
+                c.runtime_spec().is_some_and(|s| s.mode == "native")
+                    || (admitted && lifecycle_mode == "managed_offline" && c.auto_dispatch)
+            }) =>
         {
             ProviderId::Omp
         }

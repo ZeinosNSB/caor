@@ -143,7 +143,7 @@ pub struct RuntimeClaudeSpec {
 }
 
 fn default_mode() -> String {
-    "managed_offline".into()
+    "native".into()
 }
 fn default_max_per_run() -> u32 {
     12

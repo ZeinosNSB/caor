@@ -139,7 +139,8 @@ impl AcpConfig {
                     .worker_scope
                     .clone()
                     .unwrap_or(caor_engine::worker_roles::RoleScope::ReadOnly);
-                let tool_names: Vec<String> = scoped_ops.iter().map(|op| (*op).to_owned()).collect();
+                let tool_names: Vec<String> =
+                    scoped_ops.iter().map(|op| (*op).to_owned()).collect();
                 let registry = engine.role_registry()?;
                 let ws_instructions = item.worktree_path.as_deref().and_then(|p| {
                     caor_engine::prompt_composer::load_workspace_instructions(Path::new(p))
