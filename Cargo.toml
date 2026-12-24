@@ -30,7 +30,7 @@ caor-protocol = { path = "crates/caor-protocol" }
 caor-providers = { path = "crates/caor-providers" }
 caor-runtime = { path = "crates/caor-runtime" }
 libc = "0.2"
-rusqlite = { version = "0.39", features = ["bundled", "cache"] }
+rusqlite = { version = "0.44", features = ["bundled", "cache"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha1 = "0.10.6"
