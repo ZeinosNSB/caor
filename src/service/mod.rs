@@ -114,8 +114,8 @@ fn load_runtime_config(state: Option<&Path>, omp: Option<(&Path, &Path)>) -> Res
             omp: Some(omp::RuntimeOmpSpec {
                 omp_executable: Some(omp_exe.to_path_buf()),
                 bun_executable: Some(bun_exe.to_path_buf()),
-                route: "9router".into(),
-                model: "9router/default".into(),
+                route: String::new(),
+                model: None,
                 mode: "managed_offline".into(),
                 max_requests_per_run: 12,
                 max_requests_total: 24,

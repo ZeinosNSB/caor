@@ -66,7 +66,7 @@ pub struct Runtime {
     #[serde(skip)]
     pub(super) enabled: bool,
     pub(super) route: String,
-    pub(super) model: String,
+    pub(super) model: Option<String>,
     pub(super) max_requests_per_run: u32,
     pub(super) max_requests_total: u32,
     pub(super) mock_relay_socket: Option<PathBuf>,
@@ -94,7 +94,7 @@ pub struct CodexRuntime {
     pub(super) mode: String,
     pub(super) executable: Option<PathBuf>,
     pub(super) self_bin: Option<PathBuf>,
-    pub(super) model: String,
+    pub(super) model: Option<String>,
     pub(super) reasoning_effort: String,
     pub(super) turn_timeout_secs: u64,
     pub(super) max_turns: u32,

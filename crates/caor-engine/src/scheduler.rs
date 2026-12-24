@@ -422,11 +422,7 @@ pub fn admit_assignment(db: &Connection, spec: AssignmentSpec<'_>) -> Result<i64
         "INSERT INTO delegation(attempt_id,supervisor_objective_id,supervisor_grant_id) VALUES (?1,1,?2)",
         params![id, supervisor_grant_id],
     )?;
-    let backend = if offline_provider {
-        "omp_offline"
-    } else {
-        "fake"
-    };
+    let backend = if offline_provider { "native" } else { "fake" };
     db.execute(
         "INSERT INTO effect(attempt_id,state,activation_backend,native_provider) VALUES (?1,'pending',?2,?3)",
         params![id, backend, provider.map(ProviderId::name)],

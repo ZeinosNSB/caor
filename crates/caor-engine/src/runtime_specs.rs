@@ -41,9 +41,6 @@ pub struct RuntimeAntigravitySpec {
     pub max_turns: u32,
 }
 
-fn default_codex_model() -> String {
-    "gpt-6.2-sol".into()
-}
 fn default_effort() -> String {
     "xhigh".into()
 }
@@ -78,8 +75,8 @@ pub struct RuntimeCodexSpec {
     pub executable: Option<PathBuf>,
     #[serde(default)]
     pub self_bin: Option<PathBuf>,
-    #[serde(default = "default_codex_model")]
-    pub model: String,
+    #[serde(default)]
+    pub model: Option<String>,
     #[serde(default = "default_effort")]
     pub reasoning_effort: String,
     #[serde(default)]
@@ -98,12 +95,6 @@ pub struct RuntimeCodexSpec {
     pub invocation_timeout_secs: u64,
 }
 
-fn default_route() -> String {
-    "9router".into()
-}
-fn default_model() -> String {
-    "9router/default".into()
-}
 fn default_mode() -> String {
     "managed_offline".into()
 }
@@ -133,10 +124,10 @@ pub struct RuntimeOmpSpec {
     pub omp_executable: Option<PathBuf>,
     #[serde(default)]
     pub bun_executable: Option<PathBuf>,
-    #[serde(default = "default_route")]
+    #[serde(default)]
     pub route: String,
-    #[serde(default = "default_model")]
-    pub model: String,
+    #[serde(default)]
+    pub model: Option<String>,
     #[serde(default = "default_mode")]
     pub mode: String,
     #[serde(default = "default_max_per_run")]
@@ -163,6 +154,9 @@ pub struct RuntimeOmpSpec {
 
 impl RuntimeOmpSpec {
     pub fn upstream_model(&self) -> Result<&str> {
+        let Some(raw_model) = self.model.as_deref().filter(|s| !s.is_empty()) else {
+            anyhow::bail!("omp.model is not configured; using CLI default model");
+        };
         let valid_segment = |value: &str| {
             !value.is_empty()
                 && value != "."
@@ -175,12 +169,12 @@ impl RuntimeOmpSpec {
             self.route.len() <= 64 && valid_segment(&self.route),
             "invalid omp.route"
         );
-        let model = match self.model.split_once('/') {
+        let model = match raw_model.split_once('/') {
             Some((route, model)) if route == self.route => model,
             Some(_) => {
                 anyhow::bail!("qualified omp.model must start with omp.route followed by '/'")
             }
-            None => &self.model,
+            None => raw_model,
         };
         ensure!(
             model.len() <= 128 && model.split('/').all(valid_segment),

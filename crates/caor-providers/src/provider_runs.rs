@@ -135,7 +135,7 @@ fn claim(engine: &Engine) -> Result<Option<Run>> {
             }
             let changed = tx.execute(
                 "UPDATE effect SET state='claimed' WHERE attempt_id=?1
-                    AND state='pending' AND activation_backend='omp_offline'",
+                    AND state='pending' AND activation_backend='native'",
                 [attempt],
             )?;
             ensure!(
@@ -260,7 +260,7 @@ fn bind_ready(
     if let Some(attempt) = attempt {
         let changed = tx.execute(
             "UPDATE effect SET state='observed' WHERE attempt_id=?1
-            AND state='claimed' AND activation_backend='omp_offline'",
+            AND state='claimed' AND activation_backend='native'",
             [attempt],
         )?;
         ensure!(
@@ -277,18 +277,17 @@ fn bind_ready(
     Ok(true)
 }
 
-fn dispatch_pending_omp(engine: &Engine) -> Result<()> {
-    let pending: Vec<(i64, i64)> = {
+fn dispatch_pending_workers(engine: &Engine, runtime: &SupervisorRuntime) -> Result<()> {
+    let pending: Vec<(i64, i64, Option<String>)> = {
         let db = engine.connect()?;
         let mut stmt = db.prepare_cached(
-            "SELECT a.id, a.task_rev
+            "SELECT a.id, a.task_rev, e.native_provider
              FROM attempt a
              JOIN effect e ON e.attempt_id = a.id
              WHERE a.state = 'queued'
                AND NOT EXISTS(SELECT 1 FROM automation_task_revision s WHERE s.task_id=a.task_id)
                AND e.state = 'pending'
-               AND e.activation_backend = 'omp_offline'
-               AND (e.native_provider IS NULL OR e.native_provider='omp')
+               AND e.activation_backend = 'native'
                AND (a.scope_kind != 'worktree' OR EXISTS (
                    SELECT 1 FROM managed_writer_ready w
                    WHERE w.attempt_id=a.id AND w.worktree_path=a.worktree_path
@@ -304,10 +303,26 @@ fn dispatch_pending_omp(engine: &Engine) -> Result<()> {
                )
              ORDER BY a.id ASC",
         )?;
-        stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
+        stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    for (attempt_id, task_rev) in pending {
+    let has_omp_auto = runtime.omp.as_ref().is_some_and(|c| c.auto_dispatch);
+    for (attempt_id, task_rev, native_provider) in pending {
+        let provider = match native_provider.as_deref() {
+            Some("codex") if runtime.codex.is_some() => ProviderId::Codex,
+            Some("antigravity") if runtime.antigravity.is_some() => ProviderId::Antigravity,
+            Some("omp") if has_omp_auto => ProviderId::Omp,
+            None if runtime.codex.is_some() => ProviderId::Codex,
+            None if runtime.antigravity.is_some() => ProviderId::Antigravity,
+            None if has_omp_auto => ProviderId::Omp,
+            _ => continue,
+        };
         let mut db = engine.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let grant = caor_engine::engine::issue_grant(
@@ -320,7 +335,7 @@ fn dispatch_pending_omp(engine: &Engine) -> Result<()> {
         let grant_id = grant["grant_id"]
             .as_i64()
             .context("automatic Worker grant ID")?;
-        caor_engine::provider_run_store::request(&tx, ProviderId::Omp, grant_id, false, false)?;
+        caor_engine::provider_run_store::request(&tx, provider, grant_id, false, false)?;
         tx.commit()?;
     }
     Ok(())
@@ -361,13 +376,6 @@ fn dispatch_pending_supervisor(
         return Ok(());
     };
     let chosen = match provider.as_str() {
-        "omp"
-            if admitted
-                && lifecycle_mode == "managed_offline"
-                && runtime.omp.as_ref().is_some_and(|c| c.auto_dispatch) =>
-        {
-            ProviderId::Omp
-        }
         "codex"
             if runtime
                 .codex
@@ -375,6 +383,21 @@ fn dispatch_pending_supervisor(
                 .is_some_and(|c| c.spec.mode == codex::Mode::Offline) =>
         {
             ProviderId::Codex
+        }
+        "antigravity"
+            if runtime
+                .antigravity
+                .as_ref()
+                .is_some_and(|c| c.spec.mode == "offline_acp") =>
+        {
+            ProviderId::Antigravity
+        }
+        "omp"
+            if admitted
+                && lifecycle_mode == "managed_offline"
+                && runtime.omp.as_ref().is_some_and(|c| c.auto_dispatch) =>
+        {
+            ProviderId::Omp
         }
         _ => return Ok(()),
     };
@@ -471,9 +494,7 @@ pub fn supervise_multi(
         if let Err(error) = dispatch_pending_supervisor(&engine, &fake, &runtime) {
             tracing::warn!(error = %format!("{error:#}"), "auto supervisor dispatch failed");
         }
-        if runtime.omp.as_ref().is_some_and(|c| c.auto_dispatch)
-            && let Err(error) = dispatch_pending_omp(&engine)
-        {
+        if let Err(error) = dispatch_pending_workers(&engine, &runtime) {
             tracing::warn!(error = %format!("{error:#}"), "auto dispatch failed");
         }
         if let Some(run) = claim(&engine)? {
@@ -541,7 +562,7 @@ mod tests {
             "INSERT INTO objective VALUES (1,'Synthetic','Evidence');
              INSERT INTO task(id,objective_id,revision,brief,criterion,state) VALUES (1,1,1,'Fixture','Criterion','queued');
              INSERT INTO attempt(id,task_id,task_rev,state) VALUES (1,1,1,'queued');
-             INSERT INTO effect(attempt_id,state,activation_backend) VALUES (1,'pending','omp_offline');
+             INSERT INTO effect(attempt_id,state,activation_backend) VALUES (1,'pending','native');
              INSERT INTO agent_grant(objective_id,role,attempt_id,task_rev,token)
                  VALUES(1,'worker',1,1,'synthetic-token');",
         ).unwrap();

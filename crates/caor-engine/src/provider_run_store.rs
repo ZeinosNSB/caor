@@ -17,7 +17,7 @@ fn launch_scope_blocker(
     let scope: Option<(bool, bool, Option<i64>)> = db
         .query_row(
             "SELECT a.task_rev=?2 AND a.state='queued' AND a.cancel_requested=0
-             AND e.state='pending' AND e.activation_backend='omp_offline'
+             AND e.state='pending' AND e.activation_backend='native'
              AND (?3 IS NULL OR e.native_provider IS ?3),
              (a.scope_kind='read_only' AND ?4 IS NULL) OR
                (a.scope_kind='worktree' AND EXISTS(
@@ -141,7 +141,7 @@ pub fn request(
            AND NOT EXISTS (SELECT 1 FROM provider_session WHERE grant_id=g.id)
            AND (g.role='supervisor' OR (a.task_rev=g.task_rev
                 AND t.revision=g.task_rev AND t.objective_id=g.objective_id AND a.state='queued' AND EXISTS(
-                SELECT 1 FROM effect WHERE attempt_id=a.id AND state='pending' AND activation_backend='omp_offline'
+                SELECT 1 FROM effect WHERE attempt_id=a.id AND state='pending' AND activation_backend='native'
                 AND (native_provider IS NULL OR native_provider=?2))))",
             params![grant_id, provider_str],
             |row| row.get(0),
@@ -266,18 +266,18 @@ pub fn finish(
         if state == "uncertain" {
             db.execute(
                 "UPDATE effect SET state='uncertain' WHERE attempt_id=?1
-                AND activation_backend='omp_offline' AND state='claimed'",
+                AND activation_backend='native' AND state='claimed'",
                 [attempt],
             )?;
         } else {
             db.execute(
                 "UPDATE effect SET state='abandoned' WHERE attempt_id=?1
-                AND activation_backend='omp_offline' AND state IN ('pending','claimed')",
+                AND activation_backend='native' AND state IN ('pending','claimed')",
                 [attempt],
             )?;
             let cancel_requested: Option<bool> = db
                 .query_row(
-                    "SELECT cancel_requested FROM attempt WHERE id=?1 AND state IN ('queued','active','cancelling') AND EXISTS (SELECT 1 FROM effect WHERE attempt_id=?1 AND activation_backend='omp_offline')",
+                    "SELECT cancel_requested FROM attempt WHERE id=?1 AND state IN ('queued','active','cancelling') AND EXISTS (SELECT 1 FROM effect WHERE attempt_id=?1 AND activation_backend='native')",
                     [attempt],
                     |r| r.get(0),
                 )

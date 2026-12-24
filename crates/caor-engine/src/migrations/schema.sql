@@ -211,7 +211,7 @@ CREATE TABLE effect (
     attempt_id INTEGER PRIMARY KEY REFERENCES attempt(id),
     state TEXT NOT NULL CHECK (state IN ('pending','claimed','observed','uncertain','abandoned'))
 , activation_backend TEXT NOT NULL DEFAULT 'fake'
-    CHECK (activation_backend IN ('fake','omp_offline')), native_provider TEXT
+    CHECK (activation_backend IN ('fake','native')), native_provider TEXT
     CHECK (native_provider IN ('omp','codex','antigravity')));
 CREATE TABLE event (
     seq INTEGER PRIMARY KEY,
@@ -990,8 +990,8 @@ INSERT INTO agent_profile(id,role,provider,model,reasoning_effort,capabilities,a
 ('worker-fake-reader','worker','fake','fake-reader-v1',NULL,'read,report','none','read_only',4,'fake',1,1,0,'Offline deterministic fake reader worker'),
 ('worker-fake-writer','worker','fake','fake-writer-v1',NULL,'read,write,test,report','none','worktree',4,'fake',1,1,0,'Offline deterministic fake worktree writer'),
 ('supervisor-codex-strong','supervisor','codex','gpt-6.2-sol','xhigh','read,delegate,fan_out,synthesize','native','read_only',1,'external_scoped',1,0,1,'Codex managed_admission disabled pending V12 credential isolation'),
-('worker-omp-reader','worker','omp','9router/default',NULL,'read,report','isolated_relay','read_only',2,'managed_offline',1,1,0,'Engine-owned isolated OMP reader verified in P1/P2'),
-('worker-omp-writer','worker','omp','9router/default',NULL,'read,write,test,report','isolated_relay','worktree',2,'managed_offline',1,0,0,'OMP worktree writer gated on isolated writable verification'),
+('worker-omp-reader','worker','omp','default',NULL,'read,report','isolated_relay','read_only',2,'managed_offline',1,1,0,'Engine-owned isolated OMP reader verified in P1/P2'),
+('worker-omp-writer','worker','omp','default',NULL,'read,write,test,report','isolated_relay','worktree',2,'managed_offline',1,0,0,'OMP worktree writer gated on isolated writable verification'),
 ('worker-agy-reader','worker','antigravity','default',NULL,'read,report','native','read_only',1,'external_scoped',1,0,0,'Antigravity session/new requires auth and scoped dispatch proof');
 INSERT INTO history VALUES (lower(hex(randomblob(16))), lower(hex(randomblob(16))),
   lower(hex(randomblob(16))), NULL, NULL, 'active', 1);

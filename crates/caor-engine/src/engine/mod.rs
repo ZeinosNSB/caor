@@ -1130,7 +1130,7 @@ impl Engine {
                         None => (),
                     }
                 }
-            } else if backend.as_deref() == Some("omp_offline") {
+            } else if backend.as_deref() == Some("native") {
                 blockers.push(
                     AdmissionBlocker::new("PROVIDER_UNKNOWN", "no native provider was recorded")
                         .related(AdmissionId::Record(id)),

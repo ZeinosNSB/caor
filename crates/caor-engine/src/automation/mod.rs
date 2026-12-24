@@ -91,25 +91,37 @@ fn runtime_preflight(
             "PROVIDER_DISABLED",
             "the configured offline OMP relay socket is unavailable",
         )?;
-        let qualified = if runtime.model.starts_with(&format!("{}/", runtime.route)) {
-            runtime.model.clone()
+        if let Some(configured_model) = runtime.model.as_deref().filter(|m| !m.is_empty()) {
+            let qualified = if configured_model.starts_with(&format!("{}/", runtime.route)) {
+                configured_model.to_owned()
+            } else {
+                format!("{}/{}", runtime.route, configured_model)
+            };
+            let upstream = qualified
+                .strip_prefix(&runtime.route)
+                .and_then(|rest| rest.strip_prefix('/'));
+            require(
+                all_profiles()
+                    .filter(|profile| profile["provider"] == "omp")
+                    .all(|profile| {
+                        (profile["model"] == qualified || profile["model"].as_str() == upstream)
+                            && (runtime.mode != "authenticated"
+                                || profile["auth_mode"] == "isolated_relay")
+                    }),
+                "PROFILE_RUNTIME_MISMATCH",
+                "approved profile model does not match the configured OMP model",
+            )?;
         } else {
-            format!("{}/{}", runtime.route, runtime.model)
-        };
-        let upstream = qualified
-            .strip_prefix(&runtime.route)
-            .and_then(|rest| rest.strip_prefix('/'));
-        require(
-            all_profiles()
-                .filter(|profile| profile["provider"] == "omp")
-                .all(|profile| {
-                    (profile["model"] == qualified || profile["model"].as_str() == upstream)
-                        && (runtime.mode != "authenticated"
-                            || profile["auth_mode"] == "isolated_relay")
-                }),
-            "PROFILE_RUNTIME_MISMATCH",
-            "approved profile model does not match the configured OMP model",
-        )?;
+            require(
+                all_profiles()
+                    .filter(|profile| profile["provider"] == "omp")
+                    .all(|profile| {
+                        runtime.mode != "authenticated" || profile["auth_mode"] == "isolated_relay"
+                    }),
+                "PROFILE_RUNTIME_MISMATCH",
+                "authenticated OMP mode requires isolated_relay auth_mode",
+            )?;
+        }
         // The automatic relay reserves one byte on the stable lock inode before
         // replacing its JSON ledger. A crash between those writes must hold Run.
         let marker = match engine
@@ -165,13 +177,15 @@ fn runtime_preflight(
             "PROVIDER_DISABLED",
             "restore the configured Codex executables",
         )?;
-        require(
-            all_profiles()
-                .filter(|profile| profile["provider"] == "codex")
-                .all(|profile| profile["model"] == runtime.model),
-            "PROFILE_RUNTIME_MISMATCH",
-            "approved profile model does not match the configured Codex model",
-        )?;
+        if let Some(configured_model) = runtime.model.as_deref().filter(|m| !m.is_empty()) {
+            require(
+                all_profiles()
+                    .filter(|profile| profile["provider"] == "codex")
+                    .all(|profile| profile["model"] == configured_model),
+                "PROFILE_RUNTIME_MISMATCH",
+                "approved profile model does not match the configured Codex model",
+            )?;
+        }
         snapshots.insert("codex".into(), serde_json::to_value(runtime)?);
     }
 

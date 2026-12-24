@@ -108,7 +108,9 @@ impl Config {
             (64..=8192).contains(&spec.max_output_tokens),
             "omp.max_output_tokens must be 64..=8192"
         );
-        spec.upstream_model()?;
+        if spec.model.as_deref().is_some_and(|m| !m.is_empty()) {
+            spec.upstream_model()?;
+        }
         ensure!(
             spec.context_window > spec.max_output_tokens,
             "omp.context_window must exceed max_output_tokens"
@@ -697,7 +699,11 @@ impl Config {
             serde_json::to_vec(&bridge_plan)?,
         )?;
 
-        let upstream_model = spec.upstream_model()?;
+        let upstream_model = if spec.model.as_deref().is_some_and(|m| !m.is_empty()) {
+            Some(spec.upstream_model()?)
+        } else {
+            None
+        };
         fs::write(
             fixture.join("plan.json"),
             serde_json::to_vec(&json!({

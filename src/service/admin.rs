@@ -23,14 +23,15 @@ pub(super) fn loaded_provider_view(
             json!({"per_run":spec.max_requests_per_run, "total":spec.max_requests_total,
                 "request_timeout_secs":spec.request_timeout_secs, "max_output_tokens":spec.max_output_tokens})
         });
-        json!({"mode":spec.mode, "operator_worker_launch":true, "route":display_config_id(&spec.route), "model":display_config_id(&spec.model),
+        json!({"mode":spec.mode, "operator_worker_launch":true, "route":display_config_id(&spec.route), "model":spec.model.as_deref().and_then(display_config_id),
             "upstream_model":spec.upstream_model().ok(), "context_window":spec.context_window,
             "relay":relay, "fixture_relay":spec.mock_relay_socket.is_some(),
             "session_timeout_secs":spec.session_timeout_secs, "auto_dispatch":cfg.auto_dispatch})
     });
     let codex_view = codex.map(|cfg| {
         let spec = &cfg.spec;
-        json!({"mode":spec.mode.as_str(), "operator_worker_launch":true, "model":display_config_id(&spec.model),
+        json!({"mode":spec.mode.as_str(), "operator_worker_launch":true, "model":spec.model.as_deref().and_then(display_config_id),
+            "provider_model_selection":spec.model.is_none(),
             "reasoning_effort":display_config_id(&spec.reasoning_effort),
             "turn_limit":spec.max_turns, "turn_timeout_secs":spec.turn_timeout_secs,
             "invocation_timeout_secs":(spec.mode == codex::Mode::TrustedNative).then_some(spec.invocation_timeout_secs)})
@@ -132,7 +133,7 @@ pub fn doctor(state: Option<&Path>) -> Result<Value> {
                     "omp_configured": true,
                     "mode": spec.mode,
                     "route": display_config_id(&spec.route),
-                    "model": display_config_id(&spec.model),
+                    "model": spec.model.as_deref().and_then(display_config_id),
                     "upstream_model": spec.upstream_model().ok(),
                     "context_window": spec.context_window,
                     "max_requests_per_run": spec.max_requests_per_run,

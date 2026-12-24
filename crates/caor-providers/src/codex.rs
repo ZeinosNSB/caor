@@ -377,7 +377,7 @@ impl super::ProviderInvocation for Invocation {
     }
 
     fn reported_model(&self) -> Option<&str> {
-        Some(self.model())
+        self.model.as_deref()
     }
 
     fn bound_scope(&self, db: &rusqlite::Connection) -> Result<bool> {
@@ -405,7 +405,7 @@ pub struct Invocation {
     _root: TempDir,
     engine: Engine,
     binding: SessionBinding,
-    model: String,
+    model: Option<String>,
     reasoning_effort: String,
     mode: Mode,
     ops: String,
@@ -695,9 +695,12 @@ impl Invocation {
                         let id = self.next_rpc_id;
                         self.next_rpc_id += 1;
                         let mut params = json!({
-                            "cwd": "/tmp", "model": self.model,
+                            "cwd": "/tmp",
                             "allowProviderModelFallback": false, "ephemeral": true
                         });
+                        if let Some(model) = self.model.as_deref().filter(|m| !m.is_empty()) {
+                            params["model"] = json!(model);
+                        }
                         if self.mode == Mode::Offline {
                             params["approvalPolicy"] = json!("untrusted");
                             params["sandbox"] = json!("read-only");
@@ -724,9 +727,14 @@ impl Invocation {
                         self.close_control("codex_session_changed");
                         continue;
                     }
-                    if result["model"] != self.model {
-                        self.close_control("unexpected_model");
-                        continue;
+                    if let Some(expected) = self.model.as_deref().filter(|m| !m.is_empty()) {
+                        if result["model"] != expected {
+                            self.close_control("unexpected_model");
+                            continue;
+                        }
+                    } else if let Some(actual) = result["model"].as_str().filter(|m| !m.is_empty())
+                    {
+                        self.model = Some(actual.to_owned());
                     }
                     let approval = if self.mode == Mode::TrustedNative {
                         "on-request"
@@ -895,8 +903,8 @@ impl Invocation {
 }
 
 impl Invocation {
-    pub fn model(&self) -> &str {
-        &self.model
+    pub fn model(&self) -> Option<&str> {
+        self.model.as_deref()
     }
 
     pub fn bound_scope(&self, db: &rusqlite::Connection) -> Result<bool> {
