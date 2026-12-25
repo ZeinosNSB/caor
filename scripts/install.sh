@@ -103,6 +103,11 @@ install_binary() {
 install_assets() {
   local asset_root="$1"
   mkdir -p "${SHARE_DIR}"
+  local share_parent
+  share_parent="$(dirname "${SHARE_DIR}")"
+  if [[ -d "${share_parent}" && "$(basename "${share_parent}")" == "caor" ]]; then
+    chmod 700 "${share_parent}"
+  fi
   for asset in mods layouts themes integrations; do
     if [[ -d "${asset_root}/${asset}" && ! -L "${asset_root}/${asset}" ]]; then
       rm -rf "${SHARE_DIR:?}/${asset}"

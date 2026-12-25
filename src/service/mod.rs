@@ -49,6 +49,29 @@ pub fn call(socket: &Path, line: &[u8]) -> Result<Value> {
     )?)?)
 }
 
+fn ensure_state_dir(path: &Path) -> Result<PathBuf> {
+    let uid = caor_runtime::sys::effective_uid();
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(path)?;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+            private_dir(path)
+        }
+        Err(e) => Err(e.into()),
+        Ok(info) => {
+            ensure!(
+                info.file_type().is_dir() && info.uid() == uid,
+                "state directory {} must be a real directory owned by the current user",
+                path.display()
+            );
+            if info.permissions().mode() & 0o777 != 0o700 {
+                fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+            }
+            Ok(path.canonicalize()?)
+        }
+    }
+}
+
 fn private_dir(path: &Path) -> Result<PathBuf> {
     let info = fs::symlink_metadata(path)?;
     let uid = caor_runtime::sys::effective_uid();
@@ -324,7 +347,7 @@ fn serve_mode_multi(
     roles_dir: Option<PathBuf>,
 ) -> Result<()> {
     SHUTDOWN_REQUESTED.store(false, Ordering::SeqCst);
-    let state = private_dir(state)?;
+    let state = ensure_state_dir(state)?;
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
