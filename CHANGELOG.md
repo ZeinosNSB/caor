@@ -4,6 +4,15 @@ All notable changes to **CAOR** (Coding Agent Orchestrator Runtime) are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-25
+
+### Fixed
+- `caor serve` now automatically creates missing `STATE_DIR` and tightens owned non-symlink state directories to mode `0700` instead of failing on default `0755` directories created by `mkdir` / `install.sh`.
+- `scripts/install.sh` sets `~/.local/share/caor` to mode `0700` when installing bundled assets.
+
+### Documentation
+- Rewrote `README.md` for `v0.2+` covering Linux `x86_64` & macOS Apple Silicon (`arm64`), `scripts/install.sh --with-herdr-app`, `caor app-install` / `--uninstall`, direct `caor serve ~/.local/share/caor ~/.config/herdr-app`, optional `herdr-nvim` + `:CaorFinding` integration, and complete Linux `systemd` setup steps.
+
 ## [0.2.2] - 2026-12-25
 
 ### Changed
