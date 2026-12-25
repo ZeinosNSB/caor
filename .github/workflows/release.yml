@@ -65,7 +65,7 @@ jobs:
           cp "target/${{ matrix.target }}/release/caor" "dist/${PKG}/caor"
           chmod +x "dist/${PKG}/caor"
           cp README.md "dist/${PKG}/"
-          cp -r layouts themes mods packaging scripts "dist/${PKG}/"
+          cp -r layouts themes mods packaging scripts integrations "dist/${PKG}/"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
           if command -v sha256sum >/dev/null 2>&1; then
             (cd dist && sha256sum "${PKG}.tar.gz" > "${PKG}.tar.gz.sha256")

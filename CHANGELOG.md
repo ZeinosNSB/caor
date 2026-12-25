@@ -4,6 +4,29 @@ All notable changes to **CAOR** (Coding Agent Orchestrator Runtime) are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-25
+
+### Added
+- **Native macOS Apple Silicon (`aarch64-apple-darwin`) support**:
+  - `HostUnsandboxedMacOsV1` isolation policy + unified `LaunchBuilder` seam in `caor-runtime`.
+  - macOS `close_range` fallback (`F_SETFD`/`FD_CLOEXEC`), `setsid()` + process-group (`-pgid`) teardown for provider runs and verifiers, `renameatx_np(..., RENAME_EXCL)` for atomic bundle publish, and `macos-arm64` CI/Release build targets + `scripts/install.sh` support (`Darwin:arm64` + `shasum -a 256`).
+- **Standalone Herdr-free CLI commands**: `caor status`, `caor objective`, `caor run GOAL [CRITERION]`, and `caor operator OP [JSON_BODY]` with verified same-UID `0o600` socket discovery.
+- **Agent Activity Inspector (SQLite Schema v2)**:
+  - Additive v1 -> v2 migration adding `attempt_activity` (capped at 2000 rows/attempt with bounded `storage::maintenance::prune`).
+  - Three-tier evidence model (`observed` from `WorkerBroker` + all 4 providers, opt-in `inferred` via `O_NOFOLLOW` + `memchr` session log miner, `verified` via sanitized `git diff --numstat` with `reverted` detection).
+  - IPC `activity.list` and Herdr App `Activity > Agent files` view.
+- **Structured Inline Code Review Findings**:
+  - First-class `review_finding` & `review_finding_event` SQLite tables anchored to `(task_id, attempt_id, task_rev, candidate_oid, file_path, line_start..line_end)`.
+  - Automatic extraction from Reviewer structured reports, `git diff -U0` line-drift remapping, stale-candidate detection, and durable inbox dispatch (`finding.create`, `finding.list`, `finding.resolve`, `finding.send_to_agent`) without terminal prompt injection.
+- **Optional `herdr-nvim` External Integration & Thin Neovim Lua Bridge**:
+  - `mods/caor-workspace/editor-bridge.js` opens files at `file:line:col` via `<appHome>/mods/herdr-nvim/bin/herdr-nvim open` on the controller device with graceful fallback to `file-editor`.
+  - Thin Neovim plugin (`integrations/neovim/lua/caor/init.lua`) exposing `:CaorFinding` and `:CaorSendFindings` over Operator IPC.
+
+### Fixed
+- Fixed `omp --version` probe inside Linux `bwrap` by mounting the Bun `node_modules` ancestor directory and invoking `cli.js` directly (4/4 CLIs report `observed` versions).
+- Fixed `supervise_multi` guard to start when `claude` is the sole configured provider, removed `p.provider='omp'` hardcode in `verification::check_review`, added `claude` to `mods/caor-workspace/surfaces.js`, and fixed remote `{ on: transportMachine() }` propagation in `mods/caor-workspace/main.js`.
+- Fixed `recovery::identify` and v2 projection queries to safely handle unmigrated v1 databases in `restore-quarantine`.
+
 ## [0.1.2] - 2026-12-24
 
 ### Added
