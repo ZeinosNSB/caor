@@ -82,7 +82,9 @@ fn available_bytes(path: &Path) -> Result<u64> {
     }
     // SAFETY: statvfs succeeded and initialized its output.
     let info = unsafe { info.assume_init() };
-    Ok(info.f_bavail.saturating_mul(info.f_frsize))
+    #[allow(clippy::useless_conversion)]
+    let avail = u64::from(info.f_bavail);
+    Ok(avail.saturating_mul(info.f_frsize))
 }
 
 pub fn check_command_budget(db: &Connection, root: &Path, added: usize) -> Result<()> {

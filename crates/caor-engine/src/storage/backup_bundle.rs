@@ -324,15 +324,28 @@ fn inspect(
 fn publish(stage: &Path, dest: &Path) -> Result<()> {
     let old = CString::new(stage.as_os_str().as_bytes())?;
     let new = CString::new(dest.as_os_str().as_bytes())?;
-    // SAFETY: both paths are null-terminated and remain alive for renameat2.
+    // SAFETY: both paths are null-terminated and remain alive for the rename syscall.
     let result = unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            old.as_ptr(),
-            libc::AT_FDCWD,
-            new.as_ptr(),
-            libc::RENAME_NOREPLACE,
-        )
+        #[cfg(target_os = "linux")]
+        {
+            libc::renameat2(
+                libc::AT_FDCWD,
+                old.as_ptr(),
+                libc::AT_FDCWD,
+                new.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        }
+        #[cfg(target_os = "macos")]
+        {
+            libc::renameatx_np(
+                libc::AT_FDCWD,
+                old.as_ptr(),
+                libc::AT_FDCWD,
+                new.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        }
     };
     if result < 0 {
         return Err(std::io::Error::last_os_error())
