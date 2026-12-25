@@ -12,6 +12,7 @@ use std::{
 };
 
 const OUTPUT_LIMIT: u64 = 256 * 1024;
+#[cfg(target_os = "linux")]
 const SCRATCH_LIMIT: &str = "67108864";
 pub const WRAPPER_SOURCE: &[u8] = include_bytes!("../../caor-verify-runner/src/main.rs");
 pub const WRAPPER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/verification-runner"));
