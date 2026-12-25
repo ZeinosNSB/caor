@@ -6,8 +6,11 @@ DEFAULT_REPO="ZeinosNSB/caor"
 REPO="${CAOR_REPO:-$DEFAULT_REPO}"
 VERSION="${CAOR_VERSION:-latest}"
 INSTALL_DIR="${CAOR_INSTALL_DIR:-$HOME/.local/bin}"
+SHARE_DIR="${CAOR_SHARE_DIR:-$HOME/.local/share/caor/dist}"
 FROM_SOURCE=0
 MODIFY_PATH=1
+WITH_HERDR_APP=0
+APP_INSTALL_ARGS=()
 
 usage() {
   cat <<EOF
@@ -24,11 +27,12 @@ Options:
   --repo OWNER/REPO   GitHub repository hosting releases (default: ${DEFAULT_REPO})
   --version TAG       Release tag to download (default: latest)
   --from-source       Build from a local source checkout with cargo --release --locked
+  --with-herdr-app    Also install CAOR mods and patch Herdr App layout via \`caor app-install\`
   --no-path           Do not modify shell profile files
   -h, --help          Show this help message
 
 Environment variables:
-  CAOR_REPO, CAOR_VERSION, CAOR_INSTALL_DIR
+  CAOR_REPO, CAOR_VERSION, CAOR_INSTALL_DIR, CAOR_SHARE_DIR
 EOF
 }
 
@@ -55,9 +59,18 @@ while [[ $# -gt 0 ]]; do
       FROM_SOURCE=1
       shift
       ;;
+    --with-herdr-app)
+      WITH_HERDR_APP=1
+      shift
+      ;;
     --no-path)
       MODIFY_PATH=0
       shift
+      ;;
+    --)
+      shift
+      APP_INSTALL_ARGS=("$@")
+      break
       ;;
     -h|--help)
       usage
@@ -180,7 +193,15 @@ download_release() {
   (cd "${TMP_DIR}" && grep " ${archive_name}\$" SHA256SUMS.txt | ${sha_cmd})
 
   tar -C "${TMP_DIR}" -xzf "${archive_path}"
-  install_binary "${TMP_DIR}/caor-${VERSION}-${suffix}/${BIN_NAME}"
+  local unpacked="${TMP_DIR}/caor-${VERSION}-${suffix}"
+  install_binary "${unpacked}/${BIN_NAME}"
+  mkdir -p "${SHARE_DIR}"
+  for asset in mods layouts themes integrations; do
+    if [[ -d "${unpacked}/${asset}" ]]; then
+      rm -rf "${SHARE_DIR:?}/${asset}"
+      cp -R "${unpacked}/${asset}" "${SHARE_DIR}/${asset}"
+    fi
+  done
 }
 
 if [[ "${FROM_SOURCE}" -eq 1 ]]; then
@@ -193,8 +214,16 @@ if [[ "${FROM_SOURCE}" -eq 1 ]]; then
   echo "Building ${BIN_NAME} from source..."
   cargo build --release --locked --manifest-path "${ROOT_DIR}/Cargo.toml" -p caor
   install_binary "${ROOT_DIR}/target/release/${BIN_NAME}"
+  SHARE_DIR="${ROOT_DIR}"
 else
   download_release
 fi
 
 ensure_path "${INSTALL_DIR}"
+
+if [[ "${WITH_HERDR_APP}" -eq 1 ]]; then
+  echo "Installing CAOR Herdr App mods and layout..."
+  "${INSTALL_DIR}/${BIN_NAME}" app-install --source "${SHARE_DIR}" "${APP_INSTALL_ARGS[@]}"
+else
+  echo "Tip: to install CAOR mods & layout into Herdr App, run: caor app-install"
+fi

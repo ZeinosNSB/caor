@@ -283,6 +283,7 @@ fn main() -> Result<()> {
                 }),
             )
         }
+        [mode, rest @ ..] if mode == "app-install" => caor::app_install::run_cli(rest),
         [mode, rest @ ..] if mode == "status" && rest.len() <= 1 => {
             let state = resolve_state_dir(rest.first().map(Path::new))?;
             call_operator(&state, "control.describe", None)
