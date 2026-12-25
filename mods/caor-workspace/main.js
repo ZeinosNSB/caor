@@ -15,14 +15,9 @@ const operatorSelectionCommands = new Set([
 let owner;
 
 export default class Workspace extends Orchestration {
-  transportHome() {
-    return this.localConnection ? super.transportHome() + "/caor-app-local" : super.transportHome();
-  }
-
   init(_props, cx) {
     const settings = props();
     this.portalId = settings?.overlay;
-    this.localConnection = settings?.connection === "local";
     this.route = "objectives";
     this.railCollapsed = false;
     this.inspectorOpen = false;

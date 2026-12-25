@@ -4,6 +4,20 @@ All notable changes to **CAOR** (Coding Agent Orchestrator Runtime) are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-25
+
+### Changed
+- **Direct Herdr App connection (no `caor-app-local` required)**:
+  - `caor serve STATE_DIR APP_HOME` and `caor serve-scoped STATE_DIR APP_HOME` now accept any owned, non-symlink App home not writable by group/other (such as `~/.config/herdr-app` directly) without requiring a `caor-app*` directory name or `OBSERVER_JSON`.
+  - `caor app-install` is now strictly additive (never replaces layouts), installs only `mods/caor-workspace` (`place: "none"`), detects the active layout via `herdr-app status`, adds a compact `134px` toggle pill to `status-row`, and syncs `icons/` to the mod root.
+- **`caor doctor` live CLI discovery & catalog cleanup**:
+  - Removed all hardcoded legacy `omp/19.8.0` / `omp-19.8.0-rpc-v1` / `providers/omp.ts` / `--mode rpc` metadata.
+  - Ordered providers `codex` -> `antigravity` -> `claude` -> `omp` and added live `agent_clis` probing (`codex`, `agy`, `claude`, `omp`).
+
+### Fixed
+- Synced `mods/caor-workspace/icons/` during `caor app-install` so all SVG icons render in Herdr App.
+- Added visible loading state and actionable disconnect feedback to the **Check connection** button in `caor-workspace`.
+
 ## [0.2.1] - 2026-12-25
 
 ### Added

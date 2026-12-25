@@ -169,7 +169,13 @@ fn main() -> Result<()> {
             Ok(())
         }
         [mode, state] if mode == "serve" => service::serve(Path::new(state), None),
+        [mode, state, app] if mode == "serve" => {
+            service::serve(Path::new(state), Some((Path::new(app), None)))
+        }
         [mode, state] if mode == "serve-scoped" => service::serve_scoped(Path::new(state), None),
+        [mode, state, app] if mode == "serve-scoped" => {
+            service::serve_scoped(Path::new(state), Some((Path::new(app), None)))
+        }
         [mode, state, omp, bun, fixture]
             if mode == "serve-omp-handoff-rehearsal" || mode == "serve-omp-handoff-authorized" =>
         {
@@ -194,11 +200,17 @@ fn main() -> Result<()> {
         }
         [mode, state, app, config] if mode == "serve" => service::serve(
             Path::new(state),
-            Some((Path::new(app), ObserverConfig::load(Path::new(config))?)),
+            Some((
+                Path::new(app),
+                Some(ObserverConfig::load(Path::new(config))?),
+            )),
         ),
         [mode, state, app, config] if mode == "serve-scoped" => service::serve_scoped(
             Path::new(state),
-            Some((Path::new(app), ObserverConfig::load(Path::new(config))?)),
+            Some((
+                Path::new(app),
+                Some(ObserverConfig::load(Path::new(config))?),
+            )),
         ),
         [mode, state] if mode == "serve-ade" => service::serve_ade(Path::new(state), None, None),
         [mode, state, transport] if mode == "serve-ade-local" => {
@@ -331,7 +343,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         _ => bail!(
-            "usage: caor doctor [STATE_DIR]\n       caor status [STATE_DIR]\n       caor objective [STATE_DIR]\n       caor run GOAL [CRITERION] [STATE_DIR]\n       caor operator OP [JSON_BODY] [STATE_DIR]\n       caor app-install [--uninstall] [--home DIR] [--app-bin PATH] [--source DIR] [--layout patch|full]\n       caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]\n       caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]\n       caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]\n       caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]\n       caor request SOCKET < command.json"
+            "usage: caor doctor [STATE_DIR]\n       caor status [STATE_DIR]\n       caor objective [STATE_DIR]\n       caor run GOAL [CRITERION] [STATE_DIR]\n       caor operator OP [JSON_BODY] [STATE_DIR]\n       caor app-install [--uninstall] [--home DIR] [--app-bin PATH] [--source DIR]\n       caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]\n       caor (serve | serve-scoped) STATE_DIR [APP_HOME [OBSERVER_JSON]]\n       caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]\n       caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]\n       caor request SOCKET < command.json"
         ),
     }
 }

@@ -48,8 +48,25 @@ fn owned_directory(path: &Path) -> Result<File> {
         .open(path)?;
     let metadata = file.metadata()?;
     ensure!(
+        metadata.uid() == caor_runtime::sys::effective_uid() && metadata.mode() & 0o022 == 0,
+        "expected an owned local App directory not writable by group/other"
+    );
+    Ok(file)
+}
+
+fn private_socket_directory(path: &Path) -> Result<File> {
+    ensure!(
+        path.is_absolute(),
+        "socket directory must have an absolute path"
+    );
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    ensure!(
         metadata.uid() == caor_runtime::sys::effective_uid() && metadata.mode() & 0o777 == 0o700,
-        "expected a private local App directory"
+        "expected a private 0700 socket directory"
     );
     Ok(file)
 }
@@ -104,8 +121,8 @@ fn verify_socket(socket: &Path) -> Result<()> {
                 .is_some_and(|name| name.to_string_lossy().starts_with("channels-")),
         "unexpected Operator socket layout"
     );
-    owned_directory(channels)?;
-    owned_directory(operator)?;
+    private_socket_directory(channels)?;
+    private_socket_directory(operator)?;
     let meta = fs::symlink_metadata(socket)?;
     ensure!(
         meta.file_type().is_socket()

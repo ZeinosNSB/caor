@@ -282,7 +282,7 @@ pub fn storage_disk_floor(state: &Path, generation: &str, bytes: Option<i64>) ->
 }
 
 pub fn storage_app_drafts(home: &Path) -> Result<Value> {
-    let home = private_dir(home)?;
+    let home = super::owned_app_dir(home)?;
     Ok(
         json!({"bridge":crate::maintenance::entries(&home,Some("operator-bridge-draft-"))?,
         "legacy":crate::maintenance::entries(&home,Some("operator-draft-"))?}),

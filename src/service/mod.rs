@@ -59,11 +59,27 @@ fn private_dir(path: &Path) -> Result<PathBuf> {
     Ok(path.canonicalize()?)
 }
 
-pub fn serve(state: &Path, projection: Option<(&Path, ObserverConfig)>) -> Result<()> {
+fn owned_app_dir(path: &Path) -> Result<PathBuf> {
+    let meta = fs::symlink_metadata(path)
+        .with_context(|| format!("missing App home {}", path.display()))?;
+    ensure!(
+        meta.file_type().is_dir()
+            && meta.uid() == caor_runtime::sys::effective_uid()
+            && meta.mode() & 0o022 == 0,
+        "App home {} must be an owned non-symlink directory not writable by group/other",
+        path.display()
+    );
+    Ok(path.canonicalize()?)
+}
+
+pub fn serve(state: &Path, projection: Option<(&Path, Option<ObserverConfig>)>) -> Result<()> {
     serve_mode(state, projection, false, None)
 }
 
-pub fn serve_scoped(state: &Path, projection: Option<(&Path, ObserverConfig)>) -> Result<()> {
+pub fn serve_scoped(
+    state: &Path,
+    projection: Option<(&Path, Option<ObserverConfig>)>,
+) -> Result<()> {
     serve_mode(state, projection, true, None)
 }
 
@@ -73,7 +89,12 @@ pub fn serve_omp_offline(
     bun: &Path,
     projection: Option<(&Path, ObserverConfig)>,
 ) -> Result<()> {
-    serve_mode(state, projection, true, Some(omp::Config::new(omp, bun)?))
+    serve_mode(
+        state,
+        projection.map(|(p, o)| (p, Some(o))),
+        true,
+        Some(omp::Config::new(omp, bun)?),
+    )
 }
 
 #[derive(Default, serde::Deserialize, serde::Serialize)]
@@ -271,13 +292,13 @@ enum Endpoint {
 
 fn serve_mode(
     state: &Path,
-    projection: Option<(&Path, ObserverConfig)>,
+    projection: Option<(&Path, Option<ObserverConfig>)>,
     scoped: bool,
     offline_omp: Option<omp::Config>,
 ) -> Result<()> {
     serve_mode_multi(
         state,
-        projection.map(|(path, observer)| (path, Some(observer))),
+        projection,
         scoped,
         offline_omp,
         None,
@@ -386,17 +407,7 @@ fn serve_mode_multi(
     }
 
     let projection = projection
-        .map(|(app_home, observer)| {
-            let path = private_dir(app_home)?;
-            // Require an explicit disposable App home. No installer or settings writes.
-            ensure!(
-                path.file_name()
-                    .and_then(|part| part.to_str())
-                    .is_some_and(|name| name.starts_with("caor-app")),
-                "use a dedicated App home named caor-app*"
-            );
-            Ok::<_, anyhow::Error>((path, observer))
-        })
+        .map(|(app_home, observer)| Ok::<_, anyhow::Error>((owned_app_dir(app_home)?, observer)))
         .transpose()?;
 
     // A single publisher/consumer owns an App directory. Old raw v1 spool
