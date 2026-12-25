@@ -4,6 +4,18 @@ All notable changes to **CAOR** (Coding Agent Orchestrator Runtime) are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-25
+
+### Added
+- **Cross-platform Herdr App self-installer (`caor app-install [--uninstall]`)**:
+  - Auto-discovers `HERDR_APP_HOME` and `herdr-app` on Linux and macOS, enforces exclusive `File::lock()` and `.caor-owned` ownership checks, stages and validates (`herdr-app check`) both `mods/caor` and `mods/caor-workspace` before atomically switching `main.js` pointers (`gen/<stamp>/` + `.main.js.prev`), and pins `operator-bridge-binary` (`0o600`).
+  - Supports surgical, reversible layout patching (`--layout patch`, default) that inserts a `caor-workspace` launcher into `status-row` without conflicting with `herdr-nvim` or custom mods, plus `--layout full` and clean `--uninstall`.
+- **`scripts/install.sh --with-herdr-app`**: extracts `mods/`, `layouts/`, `themes/`, and `integrations/` to `~/.local/share/caor/dist` (for both release and `--from-source` installs) and optionally runs `caor app-install` in one command.
+
+### Security
+- Hardened `caor app-install` against layout path traversal and symlink-following across `layouts/`, `mods/`, and `gen/` directories.
+- Hardened `scripts/install.sh` with Bash 3.2 (macOS) `set -u` array safety, strict `VERSION` validation, and exact `awk` SHA256 filename matching.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

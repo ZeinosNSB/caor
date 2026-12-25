@@ -28,6 +28,7 @@ Options:
   --version TAG       Release tag to download (default: latest)
   --from-source       Build from a local source checkout with cargo --release --locked
   --with-herdr-app    Also install CAOR mods and patch Herdr App layout via \`caor app-install\`
+  -- [ARGS...]        Extra arguments forwarded to \`caor app-install\` (with --with-herdr-app)
   --no-path           Do not modify shell profile files
   -h, --help          Show this help message
 
@@ -97,6 +98,17 @@ install_binary() {
   mkdir -p "${INSTALL_DIR}"
   install -m 0755 "${bin_src}" "${INSTALL_DIR}/${BIN_NAME}"
   echo "Installed ${BIN_NAME} to ${INSTALL_DIR}/${BIN_NAME}"
+}
+
+install_assets() {
+  local asset_root="$1"
+  mkdir -p "${SHARE_DIR}"
+  for asset in mods layouts themes integrations; do
+    if [[ -d "${asset_root}/${asset}" && ! -L "${asset_root}/${asset}" ]]; then
+      rm -rf "${SHARE_DIR:?}/${asset}"
+      cp -R "${asset_root}/${asset}" "${SHARE_DIR}/${asset}"
+    fi
+  done
 }
 
 ensure_path() {
@@ -180,6 +192,11 @@ download_release() {
     base_url="https://github.com/${REPO}/releases/download/${VERSION}"
   fi
 
+  if [[ ! "${VERSION}" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    echo "Invalid version tag: ${VERSION}" >&2
+    exit 1
+  fi
+
   TMP_DIR="$(mktemp -d)"
   archive_name="caor-${VERSION}-${suffix}.tar.gz"
   archive_path="${TMP_DIR}/${archive_name}"
@@ -190,18 +207,12 @@ download_release() {
   curl -fsSL "${base_url}/SHA256SUMS.txt" -o "${sums_path}"
 
   echo "Verifying SHA256 checksum..."
-  (cd "${TMP_DIR}" && grep " ${archive_name}\$" SHA256SUMS.txt | ${sha_cmd})
+  (cd "${TMP_DIR}" && awk -v f="${archive_name}" '$2 == f || $2 == "*"f { print; found=1 } END { exit !found }' SHA256SUMS.txt | ${sha_cmd})
 
   tar -C "${TMP_DIR}" -xzf "${archive_path}"
   local unpacked="${TMP_DIR}/caor-${VERSION}-${suffix}"
   install_binary "${unpacked}/${BIN_NAME}"
-  mkdir -p "${SHARE_DIR}"
-  for asset in mods layouts themes integrations; do
-    if [[ -d "${unpacked}/${asset}" ]]; then
-      rm -rf "${SHARE_DIR:?}/${asset}"
-      cp -R "${unpacked}/${asset}" "${SHARE_DIR}/${asset}"
-    fi
-  done
+  install_assets "${unpacked}"
 }
 
 if [[ "${FROM_SOURCE}" -eq 1 ]]; then
@@ -214,7 +225,7 @@ if [[ "${FROM_SOURCE}" -eq 1 ]]; then
   echo "Building ${BIN_NAME} from source..."
   cargo build --release --locked --manifest-path "${ROOT_DIR}/Cargo.toml" -p caor
   install_binary "${ROOT_DIR}/target/release/${BIN_NAME}"
-  SHARE_DIR="${ROOT_DIR}"
+  install_assets "${ROOT_DIR}"
 else
   download_release
 fi
@@ -223,7 +234,7 @@ ensure_path "${INSTALL_DIR}"
 
 if [[ "${WITH_HERDR_APP}" -eq 1 ]]; then
   echo "Installing CAOR Herdr App mods and layout..."
-  "${INSTALL_DIR}/${BIN_NAME}" app-install --source "${SHARE_DIR}" "${APP_INSTALL_ARGS[@]}"
+  "${INSTALL_DIR}/${BIN_NAME}" app-install --source "${SHARE_DIR}" ${APP_INSTALL_ARGS[@]+"${APP_INSTALL_ARGS[@]}"}
 else
   echo "Tip: to install CAOR mods & layout into Herdr App, run: caor app-install"
 fi

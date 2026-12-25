@@ -331,7 +331,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         _ => bail!(
-            "usage: caor doctor [STATE_DIR]\n       caor status [STATE_DIR]\n       caor objective [STATE_DIR]\n       caor run GOAL [CRITERION] [STATE_DIR]\n       caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]\n       caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]\n       caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]\n       caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]\n       caor request SOCKET < command.json"
+            "usage: caor doctor [STATE_DIR]\n       caor status [STATE_DIR]\n       caor objective [STATE_DIR]\n       caor run GOAL [CRITERION] [STATE_DIR]\n       caor operator OP [JSON_BODY] [STATE_DIR]\n       caor app-install [--uninstall] [--home DIR] [--app-bin PATH] [--source DIR] [--layout patch|full]\n       caor provider-preflight (codex | antigravity | claude | omp) [STATE_DIR]\n       caor (serve | serve-scoped) STATE_DIR [CAOR_APP_HOME OBSERVER_JSON]\n       caor serve-ade-local STATE_DIR APP_TRANSPORT_DIR [--omp-upstream-url HTTPS_URL]\n       caor serve-omp-offline STATE_DIR OMP_EXECUTABLE BUN_EXECUTABLE [CAOR_APP_HOME OBSERVER_JSON]\n       caor request SOCKET < command.json"
         ),
     }
 }

@@ -3,9 +3,8 @@
 //! Inspired by `herdr-nvim`'s Rust self-installer:
 //! - Discovers `HERDR_APP_HOME` and `herdr-app` on Linux and macOS.
 //! - Uses exclusive `File::lock()` + `.caor-owned` ownership marks (never clobbers foreign mods).
-//! - Installs `mods/caor` and `mods/caor-workspace` into immutable `gen/<stamp>/`
-//!   generations with atomic `main.js` pointer switching and `.main.js.prev` rollback.
-//! - Runs `herdr-app check` before swapping when `herdr-app` is available.
+//! - Stages and checks (`herdr-app check`) both `mods/caor` and `mods/caor-workspace`
+//!   before atomically switching `main.js` pointers (with `.main.js.prev` rollback).
 //! - Performs surgical, reversible JSON patching of the user's active layout
 //!   (`--layout patch`, default) so `herdr-nvim` and custom mods remain untouched,
 //!   or installs full CAOR layouts/themes (`--layout full`).
@@ -14,7 +13,7 @@ use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail, ensure};
@@ -34,6 +33,7 @@ pub enum LayoutMode {
 
 #[derive(Debug, Default)]
 pub struct Request {
+    pub help: bool,
     pub uninstall: bool,
     pub home: Option<PathBuf>,
     pub app_bin: Option<PathBuf>,
@@ -43,6 +43,10 @@ pub struct Request {
 
 pub fn run_cli(args: &[OsString]) -> Result<()> {
     let req = parse_args(args)?;
+    if req.help {
+        println!("{USAGE}");
+        return Ok(());
+    }
     let home = locate_app_home(req.home.as_deref())?;
     if req.uninstall {
         uninstall(&home)?;
@@ -53,7 +57,7 @@ pub fn run_cli(args: &[OsString]) -> Result<()> {
         return Ok(());
     }
     let source = locate_source(req.source.as_deref())?;
-    let app_bin = locate_app_bin(req.app_bin.as_deref());
+    let app_bin = locate_app_bin(req.app_bin.as_deref())?;
     let caor_bin = std::env::current_exe()
         .and_then(|p| p.canonicalize())
         .context("cannot resolve current caor binary path")?;
@@ -74,26 +78,40 @@ fn parse_args(args: &[OsString]) -> Result<Request> {
     let mut iter = args.iter();
     while let Some(raw) = iter.next() {
         let arg = raw.to_string_lossy();
-        let mut next_val = |flag: &str| -> Result<String> {
+        let mut next_os = |flag: &str| -> Result<OsString> {
             iter.next()
-                .map(|v| v.to_string_lossy().into_owned())
+                .cloned()
                 .with_context(|| format!("{flag} requires a value\n{USAGE}"))
         };
         match arg.as_ref() {
             "--uninstall" => req.uninstall = true,
-            "--home" => req.home = Some(PathBuf::from(next_val("--home")?)),
-            "--app-bin" => req.app_bin = Some(PathBuf::from(next_val("--app-bin")?)),
-            "--source" => req.source = Some(PathBuf::from(next_val("--source")?)),
-            "--layout" => match next_val("--layout")?.as_str() {
-                "patch" => req.layout = LayoutMode::Patch,
-                "full" => req.layout = LayoutMode::Full,
-                other => bail!("--layout must be patch or full, not {other}\n{USAGE}"),
-            },
-            "-h" | "--help" => bail!("{USAGE}"),
+            "--home" => req.home = Some(PathBuf::from(next_os("--home")?)),
+            "--app-bin" => req.app_bin = Some(PathBuf::from(next_os("--app-bin")?)),
+            "--source" => req.source = Some(PathBuf::from(next_os("--source")?)),
+            "--layout" => {
+                let mode = next_os("--layout")?;
+                match mode.to_string_lossy().as_ref() {
+                    "patch" => req.layout = LayoutMode::Patch,
+                    "full" => req.layout = LayoutMode::Full,
+                    other => bail!("--layout must be patch or full, not {other}\n{USAGE}"),
+                }
+            }
+            "-h" | "--help" => {
+                req.help = true;
+                return Ok(req);
+            }
             other => bail!("unknown argument {other}\n{USAGE}"),
         }
     }
     Ok(req)
+}
+
+fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir())
+}
+
+fn is_real_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
 }
 
 fn locate_app_home(explicit: Option<&Path>) -> Result<PathBuf> {
@@ -119,21 +137,26 @@ fn locate_app_home(explicit: Option<&Path>) -> Result<PathBuf> {
     Ok(path.canonicalize().unwrap_or(path))
 }
 
-fn locate_app_bin(explicit: Option<&Path>) -> Option<PathBuf> {
+fn locate_app_bin(explicit: Option<&Path>) -> Result<Option<PathBuf>> {
     if let Some(p) = explicit {
-        return p.is_file().then(|| p.to_path_buf());
+        ensure!(
+            p.is_file(),
+            "--app-bin path {} does not exist or is not a file",
+            p.display()
+        );
+        return Ok(Some(p.to_path_buf()));
     }
     if let Some(env) = std::env::var_os("HERDR_APP_BIN").filter(|v| !v.is_empty()) {
         let p = PathBuf::from(env);
         if p.is_file() {
-            return Some(p);
+            return Ok(Some(p));
         }
     }
     if let Some(path_var) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path_var) {
             let cand = dir.join("herdr-app");
             if cand.is_file() {
-                return Some(cand);
+                return Ok(Some(cand));
             }
         }
     }
@@ -141,20 +164,21 @@ fn locate_app_bin(explicit: Option<&Path>) -> Option<PathBuf> {
     {
         let system = PathBuf::from("/Applications/Herdr.app/Contents/MacOS/herdr-app");
         if system.is_file() {
-            return Some(system);
+            return Ok(Some(system));
         }
         if let Some(home) = std::env::var_os("HOME") {
             let user = Path::new(&home).join("Applications/Herdr.app/Contents/MacOS/herdr-app");
             if user.is_file() {
-                return Some(user);
+                return Ok(Some(user));
             }
         }
     }
-    None
+    Ok(None)
 }
 
 fn has_caor_mods(dir: &Path) -> bool {
-    dir.join("mods/caor/main.js").is_file() && dir.join("mods/caor-workspace/main.js").is_file()
+    is_real_file(&dir.join("mods/caor/main.js"))
+        && is_real_file(&dir.join("mods/caor-workspace/main.js"))
 }
 
 fn locate_source(explicit: Option<&Path>) -> Result<PathBuf> {
@@ -225,6 +249,11 @@ fn ensure_real_dir(path: &Path) -> Result<()> {
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             fs::create_dir_all(path)?;
+            ensure!(
+                is_real_dir(path),
+                "refusing symlink created concurrently at {}",
+                path.display()
+            );
             Ok(())
         }
         Err(e) => Err(e.into()),
@@ -232,21 +261,22 @@ fn ensure_real_dir(path: &Path) -> Result<()> {
 }
 
 fn assert_caor_owned(mod_dir: &Path) -> Result<()> {
-    if !mod_dir.exists() {
-        return Ok(());
+    match fs::symlink_metadata(mod_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+        Ok(meta) => ensure!(
+            meta.file_type().is_dir(),
+            "refusing symlinked or non-directory mod path {}",
+            mod_dir.display()
+        ),
     }
-    let meta = fs::symlink_metadata(mod_dir)?;
-    ensure!(
-        meta.file_type().is_dir(),
-        "refusing symlinked mod directory {}",
-        mod_dir.display()
-    );
-    if mod_dir.join(OWNER_MARK).is_file() {
+    if is_real_file(&mod_dir.join(OWNER_MARK)) {
         return Ok(());
     }
     // Allow seamless migration of pre-existing CAOR mods installed before `.caor-owned`.
     let mod_json = mod_dir.join("mod.json");
-    if let Ok(raw) = fs::read_to_string(&mod_json)
+    if is_real_file(&mod_json)
+        && let Ok(raw) = fs::read_to_string(&mod_json)
         && let Ok(val) = serde_json::from_str::<Value>(&raw)
         && let Some(title) = val.get("title").and_then(Value::as_str)
         && (title.contains("CAOR") || title == "Orchestration")
@@ -269,11 +299,15 @@ fn fnv1a_stamp(dir: &Path) -> Result<String> {
             hash ^= u64::from(*b);
             hash = hash.wrapping_mul(0x100000001b3);
         }
+        hash ^= 0;
+        hash = hash.wrapping_mul(0x100000001b3);
         let data = fs::read(dir.join(&rel))?;
         for b in data {
             hash ^= u64::from(b);
             hash = hash.wrapping_mul(0x100000001b3);
         }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(0x100000001b3);
     }
     Ok(format!("{hash:016x}"))
 }
@@ -337,21 +371,35 @@ fn atomic_write(path: &Path, content: &[u8], mode: u32) -> Result<()> {
         .tempfile_in(parent)?;
     tmp.write_all(content)?;
     tmp.as_file().sync_all()?;
-    fs::set_permissions(tmp.path(), fs::Permissions::from_mode(mode))?;
+    tmp.as_file()
+        .set_permissions(fs::Permissions::from_mode(mode))?;
     tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
 
-fn install_mod_generation(
+struct StagedMod {
+    mod_dir: PathBuf,
+    gen_dir: PathBuf,
+    stamp: String,
+}
+
+/// Phase 1: validates ownership, copies into a temp stage, runs `herdr-app check`
+/// BEFORE moving into `gen/<stamp>/`, and writes `.caor-owned` early.
+fn stage_mod_generation(
     app_home: &Path,
     mod_name: &str,
     src_mod: &Path,
     extra_controller: Option<&Path>,
     app_bin: Option<&Path>,
-) -> Result<String> {
+) -> Result<StagedMod> {
     let mod_dir = app_home.join("mods").join(mod_name);
     assert_caor_owned(&mod_dir)?;
     ensure_real_dir(&mod_dir)?;
+    atomic_write(
+        &mod_dir.join(OWNER_MARK),
+        format!("caor {}\n", env!("CARGO_PKG_VERSION")).as_bytes(),
+        0o644,
+    )?;
     let gen_root = mod_dir.join("gen");
     ensure_real_dir(&gen_root)?;
 
@@ -360,48 +408,74 @@ fn install_mod_generation(
         .tempdir_in(&gen_root)?;
     copy_tree(src_mod, stage.path())?;
     if let Some(controller) = extra_controller {
+        ensure!(
+            is_real_file(controller),
+            "refusing symlink or missing controller at {}",
+            controller.display()
+        );
         fs::copy(controller, stage.path().join("controller.js"))?;
     }
     let stamp = fnv1a_stamp(stage.path())?;
-    let gen_dir = gen_root.join(&stamp);
-    if !gen_dir.exists() {
-        fs::rename(stage.keep(), &gen_dir)?;
-    }
 
+    // Check staged generation BEFORE promoting to `gen/<stamp>/` so TempDir auto-cleans on failure.
     if let Some(bin) = app_bin {
         let status = Command::new(bin)
             .args(["check"])
-            .arg(&gen_dir)
+            .arg(stage.path())
             .env("HERDR_APP_HOME", app_home)
             .stdin(Stdio::null())
-            .status();
-        if let Ok(st) = status {
-            ensure!(
-                st.success(),
-                "herdr-app check failed for {mod_name} generation {stamp}"
-            );
-        }
+            .status()
+            .with_context(|| format!("failed to run {} check", bin.display()))?;
+        ensure!(
+            status.success(),
+            "herdr-app check failed for {mod_name} generation {stamp}"
+        );
     }
 
-    let mod_json = fs::read(gen_dir.join("mod.json"))?;
-    atomic_write(&mod_dir.join("mod.json"), &mod_json, 0o644)?;
+    let gen_dir = gen_root.join(&stamp);
+    match fs::symlink_metadata(&gen_dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::rename(stage.path(), &gen_dir)?;
+            let _ = stage.keep();
+        }
+        Ok(m) => {
+            ensure!(
+                m.file_type().is_dir(),
+                "refusing non-directory or symlink at generation path {}",
+                gen_dir.display()
+            );
+        }
+        Err(e) => return Err(e.into()),
+    }
+
+    Ok(StagedMod {
+        mod_dir,
+        gen_dir,
+        stamp,
+    })
+}
+
+/// Phase 2: atomically updates `mod.json` and flips `main.js` pointer.
+fn switch_mod_generation(staged: &StagedMod) -> Result<()> {
+    let mod_json = fs::read(staged.gen_dir.join("mod.json"))?;
+    atomic_write(&staged.mod_dir.join("mod.json"), &mod_json, 0o644)?;
     let pointer = format!(
-        "export * from \"./gen/{stamp}/main.js\";\nexport {{ default }} from \"./gen/{stamp}/main.js\";\n"
+        "export * from \"./gen/{}/main.js\";\nexport {{ default }} from \"./gen/{}/main.js\";\n",
+        staged.stamp, staged.stamp
     );
-    let main_js = mod_dir.join("main.js");
-    if main_js.is_file()
+    let main_js = staged.mod_dir.join("main.js");
+    if is_real_file(&main_js)
         && let Ok(existing) = fs::read_to_string(&main_js)
         && existing != pointer
     {
-        atomic_write(&mod_dir.join(".main.js.prev"), existing.as_bytes(), 0o644)?;
+        atomic_write(
+            &staged.mod_dir.join(".main.js.prev"),
+            existing.as_bytes(),
+            0o644,
+        )?;
     }
     atomic_write(&main_js, pointer.as_bytes(), 0o644)?;
-    atomic_write(
-        &mod_dir.join(OWNER_MARK),
-        format!("caor {}\n", env!("CARGO_PKG_VERSION")).as_bytes(),
-        0o644,
-    )?;
-    Ok(stamp)
+    Ok(())
 }
 
 pub struct InstallReport {
@@ -417,14 +491,20 @@ pub fn install(
     layout_mode: LayoutMode,
 ) -> Result<InstallReport> {
     let _lock = acquire_lock(app_home)?;
-    let _ = install_mod_generation(app_home, "caor", &source.join("mods/caor"), None, app_bin)?;
-    let generation = install_mod_generation(
+    // Phase 1: stage & verify both mods before switching either live pointer.
+    let staged_caor =
+        stage_mod_generation(app_home, "caor", &source.join("mods/caor"), None, app_bin)?;
+    let staged_ws = stage_mod_generation(
         app_home,
         "caor-workspace",
         &source.join("mods/caor-workspace"),
         Some(&source.join("mods/caor/main.js")),
         app_bin,
     )?;
+
+    // Phase 2: switch both pointers live.
+    switch_mod_generation(&staged_caor)?;
+    switch_mod_generation(&staged_ws)?;
 
     atomic_write(
         &app_home.join("operator-bridge-binary"),
@@ -438,7 +518,7 @@ pub fn install(
     };
 
     Ok(InstallReport {
-        generation,
+        generation: staged_ws.stamp,
         layout_patched,
     })
 }
@@ -446,48 +526,70 @@ pub fn install(
 fn install_full_layouts(app_home: &Path, source: &Path) -> Result<Option<PathBuf>> {
     let layouts_dir = app_home.join("layouts");
     ensure_real_dir(&layouts_dir)?;
+    let mut primary = None;
     for name in ["caor-workspace.json", "caor.json"] {
         let src = source.join("layouts").join(name);
-        if src.is_file() {
-            atomic_write(&layouts_dir.join(name), &fs::read(&src)?, 0o644)?;
+        if is_real_file(&src) {
+            let dst = layouts_dir.join(name);
+            atomic_write(&dst, &fs::read(&src)?, 0o644)?;
+            if name == "caor-workspace.json" {
+                primary = Some(dst);
+            }
         }
     }
     let themes_dir = app_home.join("themes");
     ensure_real_dir(&themes_dir)?;
     for name in ["caor-day.json", "caor-night.json"] {
         let src = source.join("themes").join(name);
-        if src.is_file() {
+        if is_real_file(&src) {
             atomic_write(&themes_dir.join(name), &fs::read(&src)?, 0o644)?;
         }
     }
-    Ok(Some(layouts_dir.join("caor-workspace.json")))
+    Ok(primary)
+}
+
+fn is_safe_layout_name(name: &str) -> bool {
+    let trimmed = name.strip_suffix(".json").unwrap_or(name);
+    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
+        return false;
+    }
+    let mut comps = Path::new(trimmed).components();
+    matches!(comps.next(), Some(Component::Normal(_))) && comps.next().is_none()
 }
 
 fn find_active_layout(app_home: &Path) -> Option<PathBuf> {
     let layouts = app_home.join("layouts");
-    if !layouts.is_dir() {
+    if !is_real_dir(&layouts) {
         return None;
     }
     for cfg in ["config.json", "settings.json"] {
-        if let Ok(raw) = fs::read_to_string(app_home.join(cfg))
+        let cfg_path = app_home.join(cfg);
+        if is_real_file(&cfg_path)
+            && let Ok(raw) = fs::read_to_string(&cfg_path)
             && let Ok(val) = serde_json::from_str::<Value>(&raw)
             && let Some(name) = val.get("layout").and_then(Value::as_str)
+            && is_safe_layout_name(name)
         {
-            let p = layouts.join(format!("{name}.json"));
-            if p.is_file() {
+            let file_name = if name.ends_with(".json") {
+                name.to_owned()
+            } else {
+                format!("{name}.json")
+            };
+            let p = layouts.join(file_name);
+            if is_real_file(&p) {
                 return Some(p);
             }
         }
     }
     let main_layout = layouts.join("main.json");
-    if main_layout.is_file() {
+    if is_real_file(&main_layout) {
         return Some(main_layout);
     }
     let mut entries: Vec<PathBuf> = fs::read_dir(&layouts)
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json"))
+        .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("json") && is_real_file(p))
         .collect();
     entries.sort();
     entries.into_iter().next()
@@ -508,7 +610,9 @@ fn launcher_block() -> Value {
 }
 
 fn has_caor_workspace(node: &Value) -> bool {
-    if node.pointer("/content/mod").and_then(Value::as_str) == Some("caor-workspace") {
+    if node.get("id").and_then(Value::as_str) == Some(LAUNCHER_ID)
+        || node.pointer("/content/mod").and_then(Value::as_str) == Some("caor-workspace")
+    {
         return true;
     }
     if let Some(children) = node.get("children").and_then(Value::as_array)
@@ -568,23 +672,36 @@ fn patch_active_layout(app_home: &Path, source: &Path) -> Result<Option<PathBuf>
     if has_caor_workspace(&doc) {
         return Ok(Some(layout_path));
     }
-    if !insert_into_status_row(&mut doc)
-        && let Some(children) = doc.get_mut("children").and_then(Value::as_array_mut)
-    {
+    let inserted = if insert_into_status_row(&mut doc) {
+        true
+    } else if let Some(children) = doc.get_mut("children").and_then(Value::as_array_mut) {
         children.push(launcher_block());
-    }
+        true
+    } else {
+        false
+    };
+    ensure!(
+        inserted,
+        "cannot patch layout {} (no status-row or root children); retry with --layout full",
+        layout_path.display()
+    );
     let formatted = serde_json::to_string_pretty(&doc)?;
     atomic_write(&layout_path, format!("{formatted}\n").as_bytes(), 0o644)?;
     Ok(Some(layout_path))
 }
 
 pub fn uninstall(app_home: &Path) -> Result<()> {
-    let _lock = acquire_lock(app_home)?;
+    let mods_dir = app_home.join("mods");
+    let _lock = if is_real_dir(&mods_dir) {
+        Some(acquire_lock(app_home)?)
+    } else {
+        None
+    };
     let layouts_dir = app_home.join("layouts");
-    if layouts_dir.is_dir() {
+    if is_real_dir(&layouts_dir) {
         for entry in fs::read_dir(&layouts_dir)?.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            if path.extension().and_then(|s| s.to_str()) != Some("json") || !is_real_file(&path) {
                 continue;
             }
             if let Ok(raw) = fs::read_to_string(&path)
@@ -596,14 +713,16 @@ pub fn uninstall(app_home: &Path) -> Result<()> {
             }
         }
     }
-    for mod_name in ["caor-workspace", "caor"] {
-        let mod_dir = app_home.join("mods").join(mod_name);
-        if mod_dir.join(OWNER_MARK).is_file() {
-            fs::remove_dir_all(&mod_dir)?;
+    if is_real_dir(&mods_dir) {
+        for mod_name in ["caor-workspace", "caor"] {
+            let mod_dir = mods_dir.join(mod_name);
+            if is_real_dir(&mod_dir) && is_real_file(&mod_dir.join(OWNER_MARK)) {
+                fs::remove_dir_all(&mod_dir)?;
+            }
         }
     }
     let bridge_pin = app_home.join("operator-bridge-binary");
-    if bridge_pin.is_file() {
+    if is_real_file(&bridge_pin) {
         let _ = fs::remove_file(&bridge_pin);
     }
     Ok(())
@@ -691,5 +810,14 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn rejects_layout_path_traversal_in_config() {
+        assert!(is_safe_layout_name("main"));
+        assert!(is_safe_layout_name("caor-workspace.json"));
+        assert!(!is_safe_layout_name("../../escape"));
+        assert!(!is_safe_layout_name("/etc/passwd"));
+        assert!(!is_safe_layout_name(""));
     }
 }
