@@ -22,7 +22,9 @@ pub use combine::{
     CombinePlan, combine_profile_from_snapshot, perform_combine, plan_combine, revalidate_combined,
     settle_combined,
 };
-pub use diff::inspect_candidate;
+#[cfg(test)]
+pub(crate) use diff::apply_u0_hunks as remap_line_range_from_diff_for_test;
+pub use diff::{FileDiffStat, LineRemap, git_diff_numstat, inspect_candidate, remap_line_range};
 pub use draft::{
     AuthoredDraft, author_candidate, delivery_preview, plan_candidate_commit, revalidate_draft,
     settle_draft,

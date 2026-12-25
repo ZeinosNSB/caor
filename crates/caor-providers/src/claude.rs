@@ -353,7 +353,11 @@ impl Config {
 
         Ok(Invocation {
             grant_id: run.grant_id,
+            run_id: run.id,
             attempt_id: run.attempt_id,
+            engine,
+            session_id: None,
+            pending_tools: std::collections::HashMap::new(),
             process,
             stdin: Some(stdin),
             _root: root,
@@ -373,7 +377,14 @@ impl Config {
 
 pub struct Invocation {
     pub grant_id: i64,
+    run_id: i64,
     pub attempt_id: Option<i64>,
+    engine: Engine,
+    session_id: Option<String>,
+    pending_tools: std::collections::HashMap<
+        String,
+        (caor_protocol::observability::ActivityOp, String, String),
+    >,
     process: OutputProcess,
     stdin: Option<ChildStdin>,
     _root: TempDir,
@@ -413,13 +424,89 @@ impl Invocation {
                         .filter(|s| !s.is_empty())
                         .unwrap_or("claude-session")
                         .to_owned();
+                    self.session_id = Some(sid.clone());
                     self.ready_sent = true;
                     obs = Some(Observation::Ready(sid));
                 }
-            } else if msg["type"] == "assistant"
-                && let Some(model) = msg["message"]["model"].as_str().filter(|m| !m.is_empty())
+            } else if msg["type"] == "assistant" {
+                if let Some(model) = msg["message"]["model"].as_str().filter(|m| !m.is_empty()) {
+                    self.reported_model = Some(model.to_owned());
+                }
+                if self.attempt_id.is_some()
+                    && let Some(blocks) = msg["message"]["content"].as_array()
+                {
+                    for block in blocks {
+                        if block["type"] != "tool_use" || self.pending_tools.len() >= 256 {
+                            continue;
+                        }
+                        let Some(id) = block["id"].as_str() else {
+                            continue;
+                        };
+                        let Some(name) = block["name"].as_str() else {
+                            continue;
+                        };
+                        let op = match name {
+                            "Read" => caor_protocol::observability::ActivityOp::Read,
+                            "Write" => caor_protocol::observability::ActivityOp::Create,
+                            "Edit" | "MultiEdit" | "NotebookEdit" => {
+                                caor_protocol::observability::ActivityOp::Modify
+                            }
+                            _ if name.ends_with("repo_read")
+                                || name.ends_with("candidate_inspect") =>
+                            {
+                                caor_protocol::observability::ActivityOp::Read
+                            }
+                            _ if name.ends_with("worktree_write") => {
+                                caor_protocol::observability::ActivityOp::Modify
+                            }
+                            _ if name.ends_with("git_candidate_commit") => {
+                                caor_protocol::observability::ActivityOp::Commit
+                            }
+                            _ => caor_protocol::observability::ActivityOp::Test,
+                        };
+                        let path = block["input"]["file_path"]
+                            .as_str()
+                            .or_else(|| block["input"]["path"].as_str())
+                            .unwrap_or(".")
+                            .to_owned();
+                        self.pending_tools
+                            .insert(id.to_owned(), (op, path, name.to_owned()));
+                    }
+                }
+            } else if msg["type"] == "user"
+                && let Some(aid) = self.attempt_id
+                && let Some(blocks) = msg["message"]["content"].as_array()
             {
-                self.reported_model = Some(model.to_owned());
+                for block in blocks {
+                    if block["type"] != "tool_result" {
+                        continue;
+                    }
+                    let Some(id) = block["tool_use_id"].as_str() else {
+                        continue;
+                    };
+                    if let Some((op, path, name)) = self.pending_tools.remove(id) {
+                        let tool_status = if block["is_error"].as_bool().unwrap_or(false) {
+                            caor_protocol::observability::ActivityStatus::Error
+                        } else {
+                            caor_protocol::observability::ActivityStatus::Ok
+                        };
+                        let _ = self.engine.record_activity(
+                            &caor_engine::activity::RecordActivityInput {
+                                attempt_id: aid,
+                                provider_run_id: Some(self.run_id),
+                                session_id: self.session_id.as_deref(),
+                                source:
+                                    caor_protocol::observability::ActivitySource::ProviderNative,
+                                tier: caor_protocol::observability::ActivityTier::Observed,
+                                op,
+                                file_path: &path,
+                                tool_name: Some(&name),
+                                tool_status,
+                                ts_ms: None,
+                            },
+                        );
+                    }
+                }
             }
         }
         if obs.is_none() && self.ready_sent && self.scope_verified && !self.scope_verified_sent {

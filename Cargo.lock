@@ -131,6 +131,7 @@ dependencies = [
  "caor-protocol",
  "caor-runtime",
  "libc",
+ "memchr",
  "rusqlite",
  "serde",
  "serde_json",

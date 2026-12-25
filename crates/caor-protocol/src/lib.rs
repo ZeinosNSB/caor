@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 pub mod error;
 pub mod judgment;
+pub mod observability;
 pub mod output_contracts;
 
 pub use error::{Rejected, RejectionCode, reject, require};

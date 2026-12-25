@@ -14,6 +14,7 @@ pub mod codex;
 pub mod mcp;
 pub mod omp;
 pub mod provider_runs;
+pub mod session_miner;
 mod worker_broker;
 
 /// Unified lifecycle observation produced by every provider adapter invocation.

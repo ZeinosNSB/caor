@@ -119,6 +119,7 @@ pub(super) fn review_queue(
                     .context("review queue report missing report_id")?;
                 item["verification"] =
                     crate::verification::status_for_attempt(db, attempt, Some(report))?;
+                item["finding_counts"] = crate::findings::counts_for_attempt(db, attempt)?;
             }
             items.push(item);
         }
@@ -191,6 +192,7 @@ pub(super) fn add_operator_details(db: &Connection, view: &mut Value) -> Result<
         if let Some(att_id) = row["attempt_id"].as_i64() {
             let rep_id = details["report"]["report_id"].as_i64();
             if let Some(id) = rep_id {
+                details["report"]["attempt_id"] = json!(att_id);
                 let disposition = report_disposition(db, id)?;
                 details["report"]["accepted"] = json!(disposition == Some("accepted"));
                 details["report"]["disposition"] = json!(disposition.unwrap_or("pending"));
@@ -252,6 +254,8 @@ pub(super) fn add_operator_details(db: &Connection, view: &mut Value) -> Result<
         "worktree_path":r.get::<_,Option<String>>(8)?,"reported_model":r.get::<_,Option<String>>(9)?,"cli_version":r.get::<_,Option<String>>(10)?.filter(|v| v != "unobserved")})))?
         .collect::<rusqlite::Result<Vec<_>>>()?);
     view["operator_lifecycle"] = json!(1);
+    view["activity_summary"] = crate::activity::summary_for_projection(db)?;
+    view["review_findings"] = crate::findings::summary_for_projection(db)?;
     if let Some(proposal) = operator_lifecycle::latest_completion_proposal(db)? {
         view["completion_proposal"] = proposal;
     }

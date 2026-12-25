@@ -184,6 +184,7 @@ fn file_size(path: &Path) -> Result<u64> {
 
 const EVENT_BATCH: i64 = 512;
 const REPLY_BATCH: i64 = 128;
+const ACTIVITY_BATCH: i64 = 512;
 
 // No background timer or inherited activation. Each call authorizes one
 // bounded batch, and names the current generation explicitly.
@@ -247,7 +248,7 @@ pub fn prune(
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
     };
-    if apply {
+    let activity_pruned = if apply {
         tx.execute(
             "DELETE FROM event WHERE generation=?1 AND seq>?2 AND seq<=?3",
             params![selected, previous_floor, through],
@@ -262,12 +263,16 @@ pub fn prune(
         for (g, p, id) in &replies {
             delete.execute(params![g, p, id])?;
         }
+        let pruned = crate::activity::prune_batch(&tx, ACTIVITY_BATCH)?;
         failpoint("before_prune_commit")?;
-    }
+        pruned
+    } else {
+        crate::activity::count_prunable(&tx, ACTIVITY_BATCH)?
+    };
     tx.commit()?;
     Ok(
         json!({"ok":true,"applied":apply,"history":current.id,"event_generation":selected,"high_seq":high_seq,
-        "previous_floor":previous_floor,"through":through,"events":events,"replies":replies.len()}),
+        "previous_floor":previous_floor,"through":through,"events":events,"replies":replies.len(),"activity":activity_pruned}),
     )
 }
 

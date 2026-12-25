@@ -1,6 +1,6 @@
 import { Textarea, TextareaState } from "gpui-base";
 import { theme } from "herdr";
-import { action, control, labelState, column, row, wrap, text, muted, field, state, pageHeader,
+import { action, control, labelState, column, row, wrap, text, muted, field, state, stateColor, pageHeader,
   empty, targetAction, taskTitle, selectable, short, split, sheet, well, sectionTitle, codeText, kicker, sectionRule, icon, chip } from "./ui.js";
 
 const categories = {
@@ -88,6 +88,39 @@ export function reportDetails(host, report, verification, target) {
   }
   if (target?.operation) box.child(row().child(targetAction(host, target, "git.operation_get", "Inspect verification")));
   if (host.inspection) box.child(text(JSON.stringify(host.inspection, null, 2), 12).font_family("monospace"));
+  const findings = report.attempt_id == null
+    ? []
+    : (host.snapshot?.review_findings?.open || []).filter(f => f.attempt_id === report.attempt_id);
+  if (findings.length) {
+    const fbox = column(6).pt(8).border_t_1().border_color(theme().border)
+      .child(sectionTitle("Structured findings", wrap()
+        .child(muted(findings.length + " open"))
+        .when(report.attempt_id != null, el => el.child(control(
+          "send-findings-" + report.attempt_id,
+          "Send to agent",
+          () => host.sendFindingsToAgent(report.attempt_id, findings.map(f => f.id)),
+          { compact: true }
+        )))));
+    for (const f of findings) {
+      const loc = f.line_start ? `${f.file_path}:${f.line_start}` : f.file_path;
+      const tone = f.severity === "blocking" ? "blocked" : f.severity === "should_fix" ? "warning" : "ready";
+      fbox.child(column(4).py(6).border_b_1().border_color(theme().border)
+        .child(wrap().justify_between()
+          .child(row(6)
+            .child(codeText("[" + f.severity + "]").text_color(stateColor(tone, theme())))
+            .child(codeText(loc)))
+          .child(wrap()
+            .child(control("open-find-" + f.id, "Neovim ↗", () =>
+              host.openFileInEditor({ attemptId: f.attempt_id, filePath: f.file_path, line: f.line_start }),
+            { compact: true }))
+            .child(control("resolve-find-" + f.id, "Resolve", () =>
+              host.resolveFinding(f.id, "resolved"), { compact: true }))
+            .child(control("wontfix-find-" + f.id, "Wontfix", () =>
+              host.resolveFinding(f.id, "wontfix"), { compact: true }))))
+        .child(text(f.description, 13)));
+    }
+    box.child(fbox);
+  }
   return box;
 }
 
@@ -178,14 +211,20 @@ export function inbox(host, s, model, compact) {
   return column(16).child(pageHeader("Operator inbox")).child(contents);
 }
 
-function changedFiles(stat) {
+function changedFiles(host, attemptId, stat) {
   const result = sheet(5).child(sectionTitle("Verified file changes"));
   for (const line of stat.split("\n").filter(line => line.trim())) {
     const match = line.match(/^(.*?)\s+\|\s+(.+)$/);
     const t = theme();
     const entry = wrap().py(7).border_b_1().border_color(t.border);
-    if (match) entry.child(icon("file", t.accent, 15)).child(codeText(match[1].trim()).flex_1()).child(codeText(match[2]).text_color(t.muted));
-    else entry.child(codeText(line.trim()).text_color(t.muted));
+    if (match) {
+      const filePath = match[1].trim();
+      entry.child(icon("file", t.accent, 15))
+        .child(codeText(filePath).flex_1())
+        .child(codeText(match[2]).text_color(t.muted))
+        .child(control("open-diff-" + attemptId + "-" + filePath, "Neovim ↗", () =>
+          host.openFileInEditor({ attemptId, filePath }), { compact: true }));
+    } else entry.child(codeText(line.trim()).text_color(t.muted));
     result.child(entry);
   }
   return result;
@@ -225,7 +264,7 @@ export function delivery(host, s, model, compact) {
         .child(column(4).child(muted("Base")).child(codeText(short(w.base_oid)).tooltip(w.base_oid || "")))
         .child(column(4).child(muted("Candidate commit")).child(codeText(short(w.candidate_oid)).tooltip(w.candidate_oid || "")));
       const evidence = split();
-      if (w.verified_diff_stat) evidence.child(changedFiles(w.verified_diff_stat).flex_grow(2).min_w(270));
+      if (w.verified_diff_stat) evidence.child(changedFiles(host, task.attempt_id, w.verified_diff_stat).flex_grow(2).min_w(270));
       work.child(evidence.child(identity));
     }
     const publication = sheet(10).child(sectionTitle("Private-ref publication"));

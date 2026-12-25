@@ -4,10 +4,12 @@
 //! This crate intentionally has zero dependency on provider adapters, daemon
 //! service loops, or Unix IPC transport.
 
+pub mod activity;
 pub mod automation;
 #[path = "storage/backup_bundle.rs"]
 pub mod backup_bundle;
 pub mod engine;
+pub mod findings;
 #[path = "git/delivery/mod.rs"]
 pub mod git_delivery;
 #[path = "git/integration.rs"]

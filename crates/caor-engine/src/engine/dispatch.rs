@@ -101,7 +101,10 @@ pub(super) fn dispatch(
         | InterventionList { .. }
         | InterventionAnswer { .. }
         | SupervisorContinuationList { .. }
-        | RejectReview { .. } => actor == Actor::Operator,
+        | RejectReview { .. }
+        | FindingCreate { .. }
+        | FindingResolve { .. }
+        | FindingSendToAgent { .. } => actor == Actor::Operator,
         AutomationPlan { .. }
         | CreateTask { .. }
         | FollowUp { .. }
@@ -122,7 +125,9 @@ pub(super) fn dispatch(
         | GitWorktreeVerify { .. }
         | GitDeliveryStatus { .. }
         | SupervisorBriefing
-        | WorkerRoleList { .. } => actor == Actor::Operator || actor == Actor::Supervisor,
+        | WorkerRoleList { .. }
+        | ActivityList { .. }
+        | FindingList { .. } => actor == Actor::Operator || actor == Actor::Supervisor,
         GitCandidateCommit { .. } => actor == Actor::Operator || actor == Actor::Worker,
         InterventionAsk { .. } => principal.grant_id.is_some(),
         Report { .. } | CandidateInspect { .. } | JudgeEvaluate(_) => actor == Actor::Worker,
@@ -946,6 +951,37 @@ pub(super) fn dispatch(
                         validated.payload_json,
                     ],
                 )?;
+                if let Some(cand) = &item.candidate
+                    && validated.contract
+                        == caor_protocol::output_contracts::OutputContractKind::Reviewer
+                    && let Ok(parsed) = serde_json::from_str::<
+                        caor_protocol::output_contracts::RoleOutput,
+                    >(&validated.payload_json)
+                    && let caor_protocol::output_contracts::RoleSpecificOutput::Reviewer {
+                        findings,
+                        ..
+                    } = parsed.result
+                {
+                    let author = format!("reviewer-attempt-{attempt_id}");
+                    if let Err(err) = crate::findings::ingest_from_reviewer_report(
+                        db,
+                        &crate::findings::ReviewerIngestTarget {
+                            report_id: report,
+                            task_id: cand.task_id,
+                            attempt_id: cand.attempt_id,
+                            task_rev: cand.task_rev,
+                            candidate_oid: &cand.candidate_oid,
+                            author_id: &author,
+                        },
+                        &findings,
+                    ) {
+                        tracing::warn!(
+                            report_id = report,
+                            error = %err,
+                            "failed to ingest structured findings from reviewer report"
+                        );
+                    }
+                }
             }
             if let Some(verdict) = review_verdict {
                 db.execute("INSERT INTO automation_review_verdict(report_id,reviewer_attempt,verdict) VALUES(?1,?2,?3)",
@@ -1290,6 +1326,102 @@ pub(super) fn dispatch(
             crate::scheduler::cancel_waits_for_attempt(db, *attempt_id, "effect_abandoned")?;
             event(db, "effect.abandoned", *attempt_id)?;
             Ok(json!({"attempt_id":attempt_id,"state":next_state}))
+        }
+        Command::ActivityList {
+            attempt_id,
+            tier,
+            limit,
+        } => {
+            require(
+                actor == Actor::Operator || actor == Actor::Supervisor,
+                "DENIED",
+                "only Operator or Supervisor may inspect attempt activity",
+            )?;
+            crate::activity::list(db, *attempt_id, *tier, *limit)
+        }
+        Command::FindingCreate {
+            task_id,
+            attempt_id,
+            task_rev,
+            candidate_oid,
+            file_path,
+            line_start,
+            line_end,
+            severity,
+            description,
+            recommendation,
+        } => {
+            require(
+                actor == Actor::Operator,
+                "DENIED",
+                "only Operator may create review findings directly",
+            )?;
+            let id = crate::findings::create(
+                db,
+                &crate::findings::CreateFindingInput {
+                    task_id: *task_id,
+                    attempt_id: *attempt_id,
+                    task_rev: *task_rev,
+                    candidate_oid,
+                    file_path,
+                    line_start: *line_start,
+                    line_end: *line_end,
+                    anchor_context_sha256: None,
+                    severity: *severity,
+                    description,
+                    recommendation: recommendation.as_deref(),
+                    author_kind: crate::protocol::FindingAuthorKind::Operator,
+                    author_id: "operator",
+                    source_report_id: None,
+                },
+            )?;
+            event(db, "finding.created", id)?;
+            Ok(json!({"finding_id": id, "status": "open"}))
+        }
+        Command::FindingList {
+            task_id,
+            attempt_id,
+            status,
+        } => {
+            require(
+                actor == Actor::Operator || actor == Actor::Supervisor,
+                "DENIED",
+                "only Operator or Supervisor may list review findings",
+            )?;
+            crate::findings::list(db, *task_id, *attempt_id, *status)
+        }
+        Command::FindingResolve {
+            finding_id,
+            status,
+            resolution_note,
+        } => {
+            require(
+                actor == Actor::Operator,
+                "DENIED",
+                "only Operator may resolve review findings",
+            )?;
+            let out = crate::findings::resolve(
+                db,
+                *finding_id,
+                *status,
+                resolution_note.as_deref(),
+                "operator",
+            )?;
+            event(db, "finding.resolved", *finding_id)?;
+            Ok(out)
+        }
+        Command::FindingSendToAgent {
+            attempt_id,
+            finding_ids,
+        } => {
+            require(
+                actor == Actor::Operator,
+                "DENIED",
+                "only Operator may dispatch findings to an agent",
+            )?;
+            let out = crate::findings::send_to_agent(db, *attempt_id, finding_ids, "operator")?;
+            event(db, "finding.dispatched", *attempt_id)?;
+            Ok(out)
         }
     }
 }

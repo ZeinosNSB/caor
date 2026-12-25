@@ -304,6 +304,21 @@ fn main() -> Result<()> {
                 Some(serde_json::json!({"goal": goal_text, "criterion": criterion})),
             )
         }
+        [mode, op, rest @ ..] if mode == "operator" && rest.len() <= 2 => {
+            let op_name = op.to_str().context("op must be UTF-8")?;
+            let body = match rest.first() {
+                Some(raw) => {
+                    let s = raw.to_str().context("body must be UTF-8")?;
+                    Some(
+                        serde_json::from_str::<serde_json::Value>(s)
+                            .context("body must be valid JSON")?,
+                    )
+                }
+                None => None,
+            };
+            let state = resolve_state_dir(rest.get(1).map(Path::new))?;
+            call_operator(&state, op_name, body)
+        }
         [mode, socket] if mode == "request" => {
             let line = read_line(&mut io::stdin().lock(), MAX_COMMAND)?;
             let reply = service::call(Path::new(socket), &line)?;
@@ -328,6 +343,60 @@ fn resolve_state_dir(explicit: Option<&Path>) -> Result<std::path::PathBuf> {
     Ok(Path::new(&home).join(".local/share/caor"))
 }
 
+fn is_owned_private_dir(path: &Path, expected_uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).is_ok_and(|m| {
+        m.file_type().is_dir() && m.uid() == expected_uid && (m.mode() & 0o777) == 0o700
+    })
+}
+
+fn verified_operator_socket(path: &Path, expected_uid: u32) -> Option<std::time::SystemTime> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if meta.file_type().is_socket() && meta.uid() == expected_uid && (meta.mode() & 0o777) == 0o600
+    {
+        Some(meta.modified().unwrap_or(std::time::UNIX_EPOCH))
+    } else {
+        None
+    }
+}
+
+fn resolve_operator_socket(state: &Path) -> Result<std::path::PathBuf> {
+    let uid = caor_runtime::sys::effective_uid();
+    let direct = state.join("operator.sock");
+    if verified_operator_socket(&direct, uid).is_some() {
+        return Ok(direct);
+    }
+    let mut candidates: Vec<(std::time::SystemTime, std::path::PathBuf)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(state) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with("channels-") {
+                let chan_dir = entry.path();
+                let op_dir = chan_dir.join("operator");
+                if !is_owned_private_dir(&chan_dir, uid) || !is_owned_private_dir(&op_dir, uid) {
+                    continue;
+                }
+                let sock = op_dir.join("tool.sock");
+                if let Some(mtime) = verified_operator_socket(&sock, uid) {
+                    candidates.push((mtime, sock));
+                }
+            }
+        }
+    }
+    candidates.sort_by_key(|a| std::cmp::Reverse(a.0));
+    candidates
+        .into_iter()
+        .next()
+        .map(|(_, path)| path)
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "no verified operator socket found in {}; is `caor serve` running?",
+                state.display()
+            )
+        })
+}
+
 fn call_operator(state: &Path, op: &str, body: Option<serde_json::Value>) -> Result<()> {
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -342,7 +411,8 @@ fn call_operator(state: &Path, op: &str, body: Option<serde_json::Value>) -> Res
         cmd["body"] = payload;
     }
     let line = serde_json::to_string(&cmd)?;
-    let reply = service::call(&state.join("operator.sock"), line.as_bytes())?;
+    let sock = resolve_operator_socket(state)?;
+    let reply = service::call(&sock, line.as_bytes())?;
     serde_json::to_writer_pretty(io::stdout().lock(), &reply)?;
     writeln!(io::stdout().lock())?;
     if reply["ok"] != true {

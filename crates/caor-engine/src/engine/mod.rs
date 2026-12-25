@@ -32,7 +32,7 @@ pub use fake_provider::{ActivationEvidence, ActivationProvider, FakeProvider};
 pub use query::objective;
 use query::{add_operator_details, objective_progress, review_queue, snapshot, validate_page};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Clone)]
 pub struct Engine {
@@ -373,6 +373,12 @@ impl Engine {
         let initialized = match version {
             0 => {
                 tx.execute_batch(include_str!("../migrations/schema.sql"))?;
+                tx.execute_batch(include_str!("../migrations/v2_observability.sql"))?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+                true
+            }
+            1 => {
+                tx.execute_batch(include_str!("../migrations/v2_observability.sql"))?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 true
             }
@@ -398,6 +404,15 @@ impl Engine {
 
     pub fn state_root(&self) -> &Path {
         self.db.parent().expect("database state directory")
+    }
+
+    /// Best-effort recording of a bounded Tier 1/2 agent activity row.
+    pub fn record_activity(
+        &self,
+        input: &crate::activity::RecordActivityInput<'_>,
+    ) -> Result<Option<i64>> {
+        let db = self.connect()?;
+        crate::activity::record(&db, input)
     }
 
     pub fn history_id(&self) -> Result<HistoryId> {

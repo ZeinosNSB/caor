@@ -39,6 +39,11 @@ pub fn seal_child_handles(command: &mut Command) {
                         let _ = libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
                     }
                 }
+                // Isolate unsandboxed macOS children in their own session/process group
+                // so OutputProcess::kill/Drop can tear down leaked descendants via -pgid.
+                if libc::setsid() == -1 {
+                    return Err(io::Error::last_os_error());
+                }
             }
             let limit = libc::rlimit {
                 rlim_cur: 0,
@@ -79,6 +84,16 @@ impl OutputProcess {
         self.child.try_wait()
     }
     pub fn kill(&mut self) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        if matches!(self.child.try_wait(), Ok(None))
+            && let Ok(pid) = i32::try_from(self.child.id())
+            && pid > 1
+        {
+            // SAFETY: `self.child` is live and unreaped, and `setsid()` succeeded in `pre_exec`.
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
         self.child.kill()
     }
     pub fn mark_lost(&mut self) {
@@ -126,7 +141,7 @@ impl Drop for OutputProcess {
         // Unreaped children cannot recycle their PID. No numeric PID obtained
         // from hc, saved state or a provider message is used as a signal target.
         if !self.lost && matches!(self.child.try_wait(), Ok(None)) {
-            let _ = self.child.kill();
+            let _ = self.kill();
             let _ = self.wait_bounded(Duration::from_secs(2));
         }
     }

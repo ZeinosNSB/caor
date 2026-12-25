@@ -676,7 +676,7 @@ pub fn check_review(db: &Connection, root: &Path, attempt: i64, grant: Option<i6
                SELECT 1 FROM agent_grant g JOIN provider_run p ON p.grant_id=g.id
                JOIN run_identity ri ON ri.run_id=p.id AND ri.origin_generation=v.generation
                JOIN provider_session ps ON ps.grant_id=g.id AND ps.provider=p.provider AND ps.profile_revision=p.profile_revision
-               WHERE g.id=?2 AND g.attempt_id=a.id AND g.revoked=0 AND p.provider='omp' AND p.state='ready')))",
+               WHERE g.id=?2 AND g.attempt_id=a.id AND g.revoked=0 AND p.state='ready')))",
         params![attempt,grant],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,u32>(2)?))).optional()?;
     let Some((op, sha, size)) = proof else {
         return reject(

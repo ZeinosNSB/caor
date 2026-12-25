@@ -1,4 +1,5 @@
 use super::*;
+use serde::Serialize;
 
 fn utf8_page_end(bytes: &[u8], offset: usize, page: usize) -> usize {
     let raw_end = (offset + page).min(bytes.len());
@@ -194,6 +195,193 @@ pub fn inspect_candidate(
     Ok(
         json!({"candidate":candidate,"verification_outcome":"passed","diff":String::from_utf8_lossy(&bytes[offset..end]),"next_cursor":next,"truncated":truncated}),
     )
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FileDiffStat {
+    pub path: String,
+    pub added: u64,
+    pub deleted: u64,
+    pub status: String,
+}
+
+/// Computes per-file verified diff statistics between `base_oid` and
+/// `candidate_oid` using sanitized `/usr/bin/git --bare`.
+pub fn git_diff_numstat(
+    common_dir: &Path,
+    base_oid: &str,
+    candidate_oid: &str,
+) -> Result<Vec<FileDiffStat>> {
+    const LIMIT: usize = 256 * 1024;
+    let numstat_args = [
+        "--no-pager",
+        "-c",
+        "core.quotePath=false",
+        "--literal-pathspecs",
+        "--bare",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--ignore-submodules=all",
+        "--numstat",
+        base_oid,
+        candidate_oid,
+    ];
+    let status_args = [
+        "--no-pager",
+        "-c",
+        "core.quotePath=false",
+        "--literal-pathspecs",
+        "--bare",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--ignore-submodules=all",
+        "--name-status",
+        base_oid,
+        candidate_oid,
+    ];
+    let raw_numstat = crate::verification::git_diff_bytes(common_dir, &numstat_args, LIMIT)?;
+    let raw_status = crate::verification::git_diff_bytes(common_dir, &status_args, LIMIT)?;
+    let mut statuses = std::collections::BTreeMap::<String, String>::new();
+    for line in String::from_utf8_lossy(&raw_status).lines() {
+        if let Some((code, path)) = line.split_once('\t') {
+            statuses.insert(path.to_owned(), code.to_owned());
+        }
+    }
+    let mut out = Vec::new();
+    for line in String::from_utf8_lossy(&raw_numstat).lines() {
+        let mut parts = line.splitn(3, '\t');
+        let (Some(a), Some(d), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let added = a.parse::<u64>().unwrap_or(0);
+        let deleted = d.parse::<u64>().unwrap_or(0);
+        let status = statuses
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| "M".to_owned());
+        out.push(FileDiffStat {
+            path: path.to_owned(),
+            added,
+            deleted,
+            status,
+        });
+    }
+    Ok(out)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct LineRemap {
+    pub line_start: i64,
+    pub line_end: i64,
+    pub drifted: bool,
+}
+
+/// Parses `git diff -U0` hunk headers between `from_oid` and `to_oid` for a
+/// single file to remap a finding's `[line_start, line_end]` range and detect
+/// whether a hunk directly modified the commented lines.
+pub fn remap_line_range(
+    common_dir: &Path,
+    from_oid: &str,
+    to_oid: &str,
+    file_path: &str,
+    line_start: i64,
+    line_end: i64,
+) -> Result<LineRemap> {
+    if from_oid == to_oid {
+        return Ok(LineRemap {
+            line_start,
+            line_end,
+            drifted: false,
+        });
+    }
+    const LIMIT: usize = 256 * 1024;
+    let args = [
+        "--no-pager",
+        "--literal-pathspecs",
+        "--bare",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--ignore-submodules=all",
+        "-U0",
+        from_oid,
+        to_oid,
+        "--",
+        file_path,
+    ];
+    let raw = crate::verification::git_diff_bytes(common_dir, &args, LIMIT)?;
+    Ok(apply_u0_hunks(
+        &String::from_utf8_lossy(&raw),
+        line_start,
+        line_end,
+    ))
+}
+
+pub(crate) fn apply_u0_hunks(diff_text: &str, line_start: i64, line_end: i64) -> LineRemap {
+    let mut start_delta: i64 = 0;
+    let mut end_delta: i64 = 0;
+    let mut drifted = false;
+    for line in diff_text.lines() {
+        let Some(rest) = line.strip_prefix("@@ -") else {
+            continue;
+        };
+        let Some((hunk, _)) = rest.split_once(" @@") else {
+            continue;
+        };
+        let Some((old_part, new_part)) = hunk.split_once(" +") else {
+            continue;
+        };
+        let (old_start, old_count) = parse_hunk_span(old_part);
+        let (_, new_count) = parse_hunk_span(new_part);
+        let old_end = if old_count == 0 {
+            old_start
+        } else {
+            old_start + old_count - 1
+        };
+        if old_count == 0 {
+            // Pure insertion after old_start.
+            if old_start < line_start {
+                start_delta += new_count;
+                end_delta += new_count;
+            } else if old_start < line_end {
+                drifted = true;
+                end_delta += new_count;
+            }
+        } else if old_end < line_start {
+            let shift = new_count - old_count;
+            start_delta += shift;
+            end_delta += shift;
+        } else if old_start <= line_end {
+            drifted = true;
+            end_delta += new_count - old_count;
+        }
+    }
+    let mapped_start = (line_start + start_delta).max(1);
+    let mapped_end = (line_end + end_delta).max(mapped_start);
+    LineRemap {
+        line_start: mapped_start,
+        line_end: mapped_end,
+        drifted,
+    }
+}
+
+fn parse_hunk_span(part: &str) -> (i64, i64) {
+    if let Some((s, c)) = part.split_once(',') {
+        (
+            s.parse::<i64>().unwrap_or(0).max(0),
+            c.parse::<i64>().unwrap_or(1).max(0),
+        )
+    } else {
+        (part.parse::<i64>().unwrap_or(0).max(0), 1)
+    }
 }
 
 #[cfg(test)]

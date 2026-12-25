@@ -657,10 +657,47 @@ impl Invocation {
             self.stop_for_tool("acp_malformed_session_update");
             return;
         };
-        if matches!(kind, "tool_call" | "tool_call_update")
-            && let Err(reason) = self.correlate_tool(update, kind == "tool_call_update")
-        {
-            self.stop_for_tool(reason);
+        if matches!(kind, "tool_call" | "tool_call_update") {
+            let tool_name = match self.correlate_tool(update, kind == "tool_call_update") {
+                Err(reason) => {
+                    self.stop_for_tool(reason);
+                    return;
+                }
+                Ok(call) => call.tool.clone(),
+            };
+            if let Some(aid) = self.attempt_id
+                && let Some(status_str) = update["status"].as_str()
+                && matches!(status_str, "completed" | "failed")
+            {
+                let tool_name = tool_name.as_deref().unwrap_or("mcp_tool");
+                let op = match tool_name {
+                    "repo_read" | "candidate_inspect" => {
+                        caor_protocol::observability::ActivityOp::Read
+                    }
+                    "worktree_write" => caor_protocol::observability::ActivityOp::Modify,
+                    "git_candidate_commit" => caor_protocol::observability::ActivityOp::Commit,
+                    _ => caor_protocol::observability::ActivityOp::Test,
+                };
+                let tool_status = if status_str == "failed" {
+                    caor_protocol::observability::ActivityStatus::Error
+                } else {
+                    caor_protocol::observability::ActivityStatus::Ok
+                };
+                let _ = self
+                    .engine
+                    .record_activity(&caor_engine::activity::RecordActivityInput {
+                        attempt_id: aid,
+                        provider_run_id: Some(self.run_id),
+                        session_id: self.session_id.as_deref(),
+                        source: caor_protocol::observability::ActivitySource::ProviderNative,
+                        tier: caor_protocol::observability::ActivityTier::Observed,
+                        op,
+                        file_path: ".",
+                        tool_name: Some(tool_name),
+                        tool_status,
+                        ts_ms: None,
+                    });
+            }
         }
     }
 

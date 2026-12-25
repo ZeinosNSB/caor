@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { TextareaState } from "gpui-base";
-import { checking, closeOverlay, exec, openOverlay, panes, props, run, spaces } from "herdr";
+import { appHome, checking, closeOverlay, exec, openOverlay, panes, props, run, spaces } from "herdr";
 import Orchestration from "./controller.js";
+import { EditorBridge, resolveAttemptFilePath } from "./editor-bridge.js";
 import { canSubmitAutomationRun, matchAgentPane, projectWorkspace, supportsAutomation } from "./model.js";
 import { renderPage, statusBar, pages } from "./workspace.js";
 
@@ -872,7 +873,7 @@ export default class Workspace extends Orchestration {
     const id = "inspect-" + Date.now() + "-" + Math.random().toString(36).slice(2);
     try {
       const result = await exec(this.bridgeBinary, ["app-command", "inspect", this.transportHome(), id,
-        h.state_id, h.lineage_id, h.generation, target.operation], { on: null, timeout: 2000 });
+        h.state_id, h.lineage_id, h.generation, target.operation], { on: this.transportMachine(), timeout: 2000 });
       const reply = JSON.parse(result.stdout);
       if (this.selection !== selection || JSON.stringify(this.detailTarget()) !== JSON.stringify(target)) return;
       if (result.code === 0 && reply.v === 1 && reply.ok === true && reply.request_id === id &&
@@ -912,6 +913,44 @@ export default class Workspace extends Orchestration {
   showTerminal(pane) {
     this.closePortal();
     return run("pane.focus", { terminal: pane.terminal });
+  }
+
+  editorBridge() {
+    if (!this._editorBridge) {
+      this._editorBridge = new EditorBridge({
+        appHome: this.appHome || (typeof appHome === "function" ? appHome() : null),
+        execFn: exec,
+        runFn: run,
+      });
+    }
+    return this._editorBridge;
+  }
+
+  async openFileInEditor({ attemptId, filePath, line, col }) {
+    const abs = resolveAttemptFilePath(this.snapshot, { attemptId, filePath });
+    if (!abs) {
+      this.selectionWarning = "Cannot resolve worktree path for " + filePath;
+      return;
+    }
+    this.closePortal();
+    const res = await this.editorBridge().open({ filePath: abs, line, col });
+    if (!res.ok) {
+      this.selectionWarning = "Editor unavailable (" + res.location + ")";
+    }
+  }
+
+  async resolveFinding(findingId, status, resolutionNote = null) {
+    const body = { finding_id: findingId, status };
+    if (resolutionNote) body.resolution_note = resolutionNote;
+    await this.sendOperator("finding.resolve", body);
+  }
+
+  async sendFindingsToAgent(attemptId, findingIds) {
+    if (!findingIds?.length) return;
+    await this.sendOperator("finding.send_to_agent", {
+      attempt_id: attemptId,
+      finding_ids: findingIds,
+    });
   }
 
   async toggleDispatch(paused) {
@@ -983,7 +1022,7 @@ export default class Workspace extends Orchestration {
     this.readError = null;
     try {
       const result = await exec(this.bridgeBinary, ["app-command", "queue", this.transportHome(), id,
-        h.state_id, h.lineage_id, h.generation, "20", cursor.category, cursor.id], { on: null, timeout: 2000 });
+        h.state_id, h.lineage_id, h.generation, "20", cursor.category, cursor.id], { on: this.transportMachine(), timeout: 2000 });
       const current = this.snapshot;
       const expected = refresh ? this.pageCursor : (this.page || current?.review_queue)?.next_cursor;
       if (this.readId !== id || !Workspace.isFresh(current) || current.publisher_epoch !== snap.publisher_epoch ||

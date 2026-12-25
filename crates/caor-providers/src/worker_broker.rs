@@ -418,6 +418,41 @@ fn handle_connection(
         }
     };
 
+    if let Some(id) = attempt_id {
+        let activity_op = match op.as_str() {
+            "repo.read" => Some(caor_protocol::observability::ActivityOp::Read),
+            "worktree.write" => Some(caor_protocol::observability::ActivityOp::Modify),
+            "worktree.test" => Some(caor_protocol::observability::ActivityOp::Test),
+            "git.candidate_commit" => Some(caor_protocol::observability::ActivityOp::Commit),
+            _ => None,
+        };
+        if let Some(act_op) = activity_op {
+            let file_path = packet
+                .pointer("/body/path")
+                .and_then(Value::as_str)
+                .unwrap_or(".");
+            let tool_status = if reply["ok"] == true {
+                caor_protocol::observability::ActivityStatus::Ok
+            } else if reply["error"]["code"] == "DENIED" {
+                caor_protocol::observability::ActivityStatus::Denied
+            } else {
+                caor_protocol::observability::ActivityStatus::Error
+            };
+            let _ = engine.record_activity(&caor_engine::activity::RecordActivityInput {
+                attempt_id: id,
+                provider_run_id: None,
+                session_id: None,
+                source: caor_protocol::observability::ActivitySource::WorkerBroker,
+                tier: caor_protocol::observability::ActivityTier::Observed,
+                op: act_op,
+                file_path,
+                tool_name: Some(op.as_str()),
+                tool_status,
+                ts_ms: None,
+            });
+        }
+    }
+
     if let Some(id) = attempt_id
         && reply["ok"] == true
         && matches!(

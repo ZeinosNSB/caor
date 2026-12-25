@@ -900,6 +900,54 @@ impl Invocation {
                     self.deadline = Instant::now() + self.turn_timeout;
                     self.check_continuation()?;
                 }
+                (Phase::RunningTurn, _, Some("item/completed")) => {
+                    if let Some(aid) = self.attempt_id {
+                        let item_type = msg
+                            .pointer("/params/item/type")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if matches!(item_type, "mcpToolCall" | "commandExecution") {
+                            let tool = msg
+                                .pointer("/params/item/tool")
+                                .and_then(Value::as_str)
+                                .unwrap_or(item_type);
+                            let op = match tool {
+                                "repo_read" | "candidate_inspect" => {
+                                    caor_protocol::observability::ActivityOp::Read
+                                }
+                                "worktree_write" => {
+                                    caor_protocol::observability::ActivityOp::Modify
+                                }
+                                "git_candidate_commit" => {
+                                    caor_protocol::observability::ActivityOp::Commit
+                                }
+                                _ => caor_protocol::observability::ActivityOp::Test,
+                            };
+                            let status =
+                                if msg.pointer("/params/item/status").and_then(Value::as_str)
+                                    == Some("failed")
+                                {
+                                    caor_protocol::observability::ActivityStatus::Error
+                                } else {
+                                    caor_protocol::observability::ActivityStatus::Ok
+                                };
+                            let _ = self.engine.record_activity(
+                                &caor_engine::activity::RecordActivityInput {
+                                    attempt_id: aid,
+                                    provider_run_id: None,
+                                    session_id: self.thread_id.as_deref(),
+                                    source: caor_protocol::observability::ActivitySource::ProviderNative,
+                                    tier: caor_protocol::observability::ActivityTier::Observed,
+                                    op,
+                                    file_path: ".",
+                                    tool_name: Some(tool),
+                                    tool_status: status,
+                                    ts_ms: None,
+                                },
+                            );
+                        }
+                    }
+                }
                 _ => {}
             }
         }

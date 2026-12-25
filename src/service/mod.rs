@@ -489,6 +489,7 @@ fn serve_mode_multi(
         && (offline_omp.is_some()
             || codex_cfg.is_some()
             || agy_cfg.is_some()
+            || claude_cfg.is_some()
             || engine.connect()?.query_row(
                 "SELECT EXISTS(SELECT 1 FROM automation_run)",
                 [],

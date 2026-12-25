@@ -75,7 +75,7 @@ fn identify(db: &Connection) -> Result<(i64, Option<HistoryId>)> {
     let version = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     Ok((
         version,
-        if version == i64::from(crate::engine::SCHEMA_VERSION) {
+        if (1..=i64::from(crate::engine::SCHEMA_VERSION)).contains(&version) {
             Some(History::load(db)?.id)
         } else {
             None

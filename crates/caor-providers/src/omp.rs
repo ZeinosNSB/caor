@@ -362,7 +362,7 @@ impl AcpConfig {
             let sock = root.path().join("grant.sock");
             let broker = WorkerBroker::start(
                 &sock,
-                engine,
+                engine.clone(),
                 fake,
                 run.token.clone(),
                 run.attempt_id,
@@ -376,7 +376,7 @@ impl AcpConfig {
             let sock = root.path().join("grant.sock");
             let broker = WorkerBroker::start(
                 &sock,
-                engine,
+                engine.clone(),
                 fake,
                 run.token.clone(),
                 run.attempt_id,
@@ -436,7 +436,9 @@ impl AcpConfig {
 
         Ok(AcpInvocation {
             grant_id: run.grant_id,
+            run_id: run.id,
             attempt_id: run.attempt_id,
+            engine,
             process,
             stdin: Some(stdin),
             _root: root,
@@ -459,7 +461,9 @@ impl AcpConfig {
 
 pub struct AcpInvocation {
     pub grant_id: i64,
+    run_id: i64,
     pub attempt_id: Option<i64>,
+    engine: Engine,
     process: OutputProcess,
     stdin: Option<ChildStdin>,
     _root: TempDir,
@@ -524,6 +528,44 @@ impl AcpInvocation {
                 if let Some(sid) = result["sessionId"].as_str().filter(|s| !s.is_empty()) {
                     self.session_id = Some(sid.to_owned());
                     obs = Some(Observation::Ready(sid.to_owned()));
+                }
+            } else if msg.get("method").and_then(Value::as_str) == Some("session/update")
+                && let Some(update) = msg.pointer("/params/update")
+                && let Some(aid) = self.attempt_id
+            {
+                let kind = update["sessionUpdate"].as_str().unwrap_or("");
+                if matches!(kind, "tool_call" | "tool_call_update")
+                    && let Some(status_str) = update["status"].as_str()
+                    && matches!(status_str, "completed" | "failed")
+                {
+                    // Never persist raw ACP `title` (may embed commands/args/secrets).
+                    let tool_kind = update["kind"].as_str().unwrap_or("omp_tool");
+                    let op = match tool_kind {
+                        "read" => caor_protocol::observability::ActivityOp::Read,
+                        "edit" | "write" => caor_protocol::observability::ActivityOp::Modify,
+                        "delete" => caor_protocol::observability::ActivityOp::Delete,
+                        _ => caor_protocol::observability::ActivityOp::Test,
+                    };
+                    let tool_status = if status_str == "failed" {
+                        caor_protocol::observability::ActivityStatus::Error
+                    } else {
+                        caor_protocol::observability::ActivityStatus::Ok
+                    };
+                    let _ =
+                        self.engine
+                            .record_activity(&caor_engine::activity::RecordActivityInput {
+                                attempt_id: aid,
+                                provider_run_id: Some(self.run_id),
+                                session_id: self.session_id.as_deref(),
+                                source:
+                                    caor_protocol::observability::ActivitySource::ProviderNative,
+                                tier: caor_protocol::observability::ActivityTier::Observed,
+                                op,
+                                file_path: ".",
+                                tool_name: Some(tool_kind),
+                                tool_status,
+                                ts_ms: None,
+                            });
                 }
             }
         }

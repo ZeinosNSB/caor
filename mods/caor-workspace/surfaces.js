@@ -66,7 +66,7 @@ function profileAction(host, profile, active, objective) {
 export function renderProviderSurface(snap) {
   const { provider_runtime: runtime, provider_runs: runs = [] } = snap;
   const cards = split().gap(10);
-  for (const id of ["omp", "codex", "antigravity"]) {
+  for (const id of ["omp", "codex", "antigravity", "claude"]) {
     if (runtime?.[id]) cards.child(providerCard(id, runtime[id], runs));
   }
   return runtime ? cards : muted("Runtime configuration unavailable. Inspect with caor doctor.");

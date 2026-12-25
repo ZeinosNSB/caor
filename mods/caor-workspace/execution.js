@@ -289,8 +289,13 @@ export function activity(host, s, _model, compact) {
     .filter(({ context }) => (!scope?.taskId || context.taskId === scope.taskId) &&
       (!scope?.runId || context.runId === scope.runId));
   const collaboration = host.activityFilter === "collaboration";
-  const tabs = wrap().child(control("activity-all", "Engine journal",
-    () => { host.activityFilter = "all"; }, { selected: !collaboration }))
+  const filesView = host.activityFilter === "files";
+  const tabs = wrap()
+    .child(control("activity-files", "Agent files", () => {
+      host.activityFilter = "files";
+    }, { selected: filesView }))
+    .child(control("activity-all", "Engine journal",
+      () => { host.activityFilter = "all"; }, { selected: !collaboration && !filesView }))
     .when(!scope?.runId, el => el.child(control("activity-collaboration", "Collaboration", () => {
       host.activityFilter = "collaboration";
       host.activityThread = null;
@@ -299,6 +304,32 @@ export function activity(host, s, _model, compact) {
     scope?.taskId ? "Task #" + scope.taskId : scope?.runId ? "Run #" + scope.runId : null,
     scope ? control("clear-activity-scope", "Clear scope", () => host.showActivity(null)) : null))
     .child(tabs);
+  if (filesView) {
+    const touched = (s.activity_summary?.recent_files || []).filter(
+      f => !scope?.taskId || f.task_id === scope.taskId
+    );
+    const panel = sheet(0).child(sectionTitle("Agent Activity Inspector", muted(touched.length + " files")));
+    if (!touched.length) {
+      panel.child(empty("No agent file activity recorded", "Observed worker/provider file operations appear here."));
+    }
+    for (const f of touched) {
+      const tierBadge = f.tier === "verified" ? "[VER]" : f.tier === "inferred" ? "[INF]" : "[OBS]";
+      const tone = f.tool_status === "error" || f.tool_status === "denied" ? "blocked" :
+        f.tier === "verified" ? "verified" : "ready";
+      panel.child(row(10).min_h(40).py(6).border_b_1().border_color(theme().border)
+        .child(codeText(tierBadge).w(48).flex_none().text_color(stateColor(tone, theme())))
+        .child(codeText(f.op).w(62).flex_none().text_color(theme().muted))
+        .child(codeText(f.file_path).flex_1())
+        .child(muted(["T" + f.task_id, "A" + f.attempt_id, f.provider, f.touches > 1 && (f.touches + "×")]
+          .filter(Boolean).join(" · ")))
+        .when(f.file_path && f.file_path !== ".", el => el.child(
+          control("open-act-" + f.attempt_id + "-" + f.file_path, "Neovim ↗", () =>
+            host.openFileInEditor({ attemptId: f.attempt_id, filePath: f.file_path }),
+          { compact: true })
+        )));
+    }
+    return box.child(panel);
+  }
   if (collaboration) {
     const attempts = s.attempts || [];
     const records = (s.inbox || []).filter(m => !scope?.taskId ||

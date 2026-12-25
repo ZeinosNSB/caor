@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use caor_protocol::observability::{
+    ActivityOp, ActivitySource, ActivityStatus, ActivityTier, FindingAuthorKind, FindingSeverity,
+    FindingStatus,
+};
 pub use caor_protocol::{
     Actor, MAX_COMMAND, MAX_FRAME, ProviderId, ReportKind, failure, read_line,
 };
@@ -507,6 +511,52 @@ pub enum Command {
         cli_version: String,
         session_id: String,
     },
+    #[serde(rename = "activity.list")]
+    ActivityList {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attempt_id: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tier: Option<ActivityTier>,
+        #[serde(default = "activity_page_size")]
+        limit: u16,
+    },
+    #[serde(rename = "finding.create")]
+    FindingCreate {
+        task_id: i64,
+        attempt_id: i64,
+        task_rev: i64,
+        candidate_oid: String,
+        file_path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_start: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_end: Option<i64>,
+        severity: FindingSeverity,
+        description: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recommendation: Option<String>,
+    },
+    #[serde(rename = "finding.list")]
+    FindingList {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        task_id: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        attempt_id: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<FindingStatus>,
+    },
+    #[serde(rename = "finding.resolve")]
+    FindingResolve {
+        finding_id: i64,
+        status: FindingStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolution_note: Option<String>,
+    },
+    #[serde(rename = "finding.send_to_agent")]
+    FindingSendToAgent {
+        attempt_id: i64,
+        finding_ids: Vec<i64>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -553,6 +603,7 @@ impl Command {
                     | Self::Abandon { .. }
                     | Self::GitWorktreeCleanup { .. }
                     | Self::WorkerRoleUpsert(_)
+                    | Self::FindingResolve { .. }
             )
     }
 
@@ -590,6 +641,8 @@ impl Command {
                 | Self::GitDeliveryStatus { .. }
                 | Self::OperationStatus { .. }
                 | Self::GitOperationInspect { .. }
+                | Self::ActivityList { .. }
+                | Self::FindingList { .. }
         )
     }
 }
@@ -671,6 +724,10 @@ pub struct FanOutTask {
 
 fn page_size() -> u8 {
     20
+}
+
+fn activity_page_size() -> u16 {
+    100
 }
 
 #[derive(Debug, Deserialize, Serialize)]
