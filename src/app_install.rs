@@ -491,9 +491,8 @@ pub fn install(
     layout_mode: LayoutMode,
 ) -> Result<InstallReport> {
     let _lock = acquire_lock(app_home)?;
-    // Phase 1: stage & verify both mods before switching either live pointer.
-    let staged_caor =
-        stage_mod_generation(app_home, "caor", &source.join("mods/caor"), None, app_bin)?;
+    // Install only `caor-workspace` (place: "none", embeds `mods/caor/main.js` as `controller.js`).
+    // Never install the legacy `mods/caor` ("place": "right") panel, which forces an un-toggleable sidebar.
     let staged_ws = stage_mod_generation(
         app_home,
         "caor-workspace",
@@ -502,9 +501,13 @@ pub fn install(
         app_bin,
     )?;
 
-    // Phase 2: switch both pointers live.
-    switch_mod_generation(&staged_caor)?;
     switch_mod_generation(&staged_ws)?;
+
+    // Clean up legacy `.caor-owned` `mods/caor` panel if present from an earlier install.
+    let legacy_caor = app_home.join("mods/caor");
+    if is_real_dir(&legacy_caor) && is_real_file(&legacy_caor.join(OWNER_MARK)) {
+        let _ = fs::remove_dir_all(&legacy_caor);
+    }
 
     atomic_write(
         &app_home.join("operator-bridge-binary"),
@@ -513,7 +516,7 @@ pub fn install(
     )?;
 
     let layout_patched = match layout_mode {
-        LayoutMode::Patch => patch_active_layout(app_home, source)?,
+        LayoutMode::Patch => patch_active_layout(app_home, source, app_bin)?,
         LayoutMode::Full => install_full_layouts(app_home, source)?,
     };
 
@@ -557,10 +560,40 @@ fn is_safe_layout_name(name: &str) -> bool {
     matches!(comps.next(), Some(Component::Normal(_))) && comps.next().is_none()
 }
 
-fn find_active_layout(app_home: &Path) -> Option<PathBuf> {
+fn active_layout_from_herdr(app_home: &Path, app_bin: Option<&Path>) -> Option<String> {
+    let bin = app_bin?;
+    let out = Command::new(bin)
+        .arg("status")
+        .env("HERDR_APP_HOME", app_home)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let val: Value = serde_json::from_slice(&out.stdout).ok()?;
+    val.get("layout")
+        .and_then(Value::as_str)
+        .filter(|s| is_safe_layout_name(s))
+        .map(str::to_owned)
+}
+
+fn find_active_layout(app_home: &Path, app_bin: Option<&Path>) -> Option<PathBuf> {
     let layouts = app_home.join("layouts");
     if !is_real_dir(&layouts) {
         return None;
+    }
+    if let Some(name) = active_layout_from_herdr(app_home, app_bin) {
+        let file_name = if name.ends_with(".json") {
+            name
+        } else {
+            format!("{name}.json")
+        };
+        let p = layouts.join(file_name);
+        if is_real_file(&p) {
+            return Some(p);
+        }
     }
     for cfg in ["config.json", "settings.json"] {
         let cfg_path = app_home.join(cfg);
@@ -599,6 +632,7 @@ fn launcher_block() -> Value {
     json!({
         "id": LAUNCHER_ID,
         "type": "block",
+        "size": { "px": 134 },
         "content": {
             "mod": "caor-workspace",
             "props": {
@@ -662,14 +696,40 @@ fn remove_caor_added(node: &mut Value) -> bool {
     removed
 }
 
-fn patch_active_layout(app_home: &Path, source: &Path) -> Result<Option<PathBuf>> {
-    let Some(layout_path) = find_active_layout(app_home) else {
+fn remove_legacy_caor_panel(node: &mut Value) -> bool {
+    let mut removed = false;
+    if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+        let before = children.len();
+        children.retain(|c| c.pointer("/content/mod").and_then(Value::as_str) != Some("caor"));
+        if children.len() != before {
+            removed = true;
+        }
+        for child in children {
+            if remove_legacy_caor_panel(child) {
+                removed = true;
+            }
+        }
+    }
+    removed
+}
+
+fn patch_active_layout(
+    app_home: &Path,
+    source: &Path,
+    app_bin: Option<&Path>,
+) -> Result<Option<PathBuf>> {
+    let Some(layout_path) = find_active_layout(app_home, app_bin) else {
         return install_full_layouts(app_home, source);
     };
     let raw = fs::read_to_string(&layout_path)?;
     let mut doc: Value = serde_json::from_str(&raw)
         .with_context(|| format!("invalid JSON in layout {}", layout_path.display()))?;
+    let removed_legacy = remove_legacy_caor_panel(&mut doc);
     if has_caor_workspace(&doc) {
+        if removed_legacy {
+            let formatted = serde_json::to_string_pretty(&doc)?;
+            atomic_write(&layout_path, format!("{formatted}\n").as_bytes(), 0o644)?;
+        }
         return Ok(Some(layout_path));
     }
     let inserted = if insert_into_status_row(&mut doc) {
