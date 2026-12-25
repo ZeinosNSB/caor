@@ -76,14 +76,14 @@ const REGISTRY: [Manifest; 4] = [
     },
 ];
 
-pub const OMP_PROFILE: &str = "omp-19.8.0-rpc-v1";
-// Historical evidence and compatibility fields for archived clients.
-pub const OMP_REFERENCE_VERSION: &str = "omp/19.8.0";
+pub const OMP_PROFILE: &str = "omp-acp-v1";
+// Reference CLI versions last qualified in CI/local runs (informational only;
+// actual versions are probed dynamically from installed executables).
+pub const OMP_REFERENCE_VERSION: &str = "omp/19.8.6";
 pub const CODEX_REFERENCE_VERSION: &str = "codex-cli 0.175.0";
 pub const ANTIGRAVITY_REFERENCE_VERSION: &str = "1.5.25";
 pub const CLAUDE_REFERENCE_VERSION: &str = "2.1.339 (Claude Code)";
-pub const LAUNCH_ARGS: &[&str] = &["--mode", "rpc", "--no-session", "--no-extensions"];
-const EXTENSION: &str = "providers/omp.ts";
+pub const LAUNCH_ARGS: &[&str] = &["--mode", "acp", "--no-session", "--no-extensions"];
 pub const SUPERVISOR_PROMPT: &str = "You are the read-only Supervisor. When the tools are available, read the objective and success criterion, discover suitable roles, and create only the tasks needed to gather evidence. Delegate with the exact task revision. Use your inbox and structured results to inspect reports. An assignment receipt or acknowledgement confirms delivery state only. If a final report misses the criterion, request one targeted follow-up linked to that report. After the required reports arrive, propose a synthesis that cites their IDs and identifies any remaining uncertainty. Operator review is a separate decision. Use only the tools supplied for this invocation.";
 pub const WORKER_PROMPT: &str = "You are a read-only Worker. Read your scoped inbox and retrieve the assignment for its attempt. Acknowledge the assignment message explicitly. Work within the brief and criterion. Submit a structured report for the exact task, revision and attempt. Use progress for partial findings, blocked when you need intervention, and final only when you have a result to deliver. Preserve the evidence and mention gaps. Use only the tools supplied for this invocation.";
 
@@ -192,7 +192,7 @@ pub fn omp_plan(role: OmpInvocationRole, operations: &[String]) -> Option<Value>
         return None;
     }
     Some(json!({"profile_revision":OMP_PROFILE,
-        "launch_args":LAUNCH_ARGS,"extension":EXTENSION,"tools":available,
+        "launch_args":LAUNCH_ARGS,"tools":available,
         "prompt_revision":prompt_revision,"system_prompt":system_prompt,"managed_admission":false}))
 }
 
@@ -243,24 +243,51 @@ fn admission(
 }
 
 pub fn discover() -> Value {
-    json!({"manifest_schema":1,"manifests":REGISTRY,"admission":admission_profiles(),"providers":[{
-        "id":"omp",
-        "profile_revision":OMP_PROFILE,
-        "expected_cli_version":OMP_REFERENCE_VERSION,
-        "launch_args":LAUNCH_ARGS,
-        "extension":EXTENSION,
-        "roles":{"supervisor":SUPERVISOR_TOOLS,"worker":WORKER_TOOLS},
-        "capabilities":{
-            "scoped_tool_dispatch":"offline_integrated",
-            "same_process_continuation":"omp_19_8_0",
-            "restart_resume":"unverified","unattended_wake":"unverified",
-            "managed_admission":false
+    json!({"manifest_schema":1,"manifests":REGISTRY,"admission":admission_profiles(),"providers":[
+        {
+            "id": "codex",
+            "transport": "app-server",
+            "capabilities": {
+                "managed_admission": false,
+                "external_scoped_admission": true,
+                "mcp_handshake": "verified",
+                "native_adapter": "verified",
+                "trusted_native": "supported"
+            },
+            "retired_profiles": ["managed_native_readonly"]
+        },
+        {
+            "id": "antigravity",
+            "transport": "acp",
+            "capabilities": {
+                "managed_admission": false,
+                "external_scoped_admission": true,
+                "mcp_handshake": "verified",
+                "acp_adapter": "verified"
+            }
+        },
+        {
+            "id": "claude",
+            "transport": "stream-json",
+            "capabilities": {
+                "managed_admission": false,
+                "external_scoped_admission": true,
+                "mcp_handshake": "verified",
+                "native_adapter": "verified",
+                "trusted_native": "supported"
+            }
+        },
+        {
+            "id": "omp",
+            "transport": "acp",
+            "profile_revision": OMP_PROFILE,
+            "launch_args": LAUNCH_ARGS,
+            "roles": {"supervisor": SUPERVISOR_TOOLS, "worker": WORKER_TOOLS},
+            "capabilities": {
+                "scoped_tool_dispatch": "mcp_scoped",
+                "acp_adapter": "verified",
+                "managed_admission": false
+            }
         }
-    }, {
-        "id":"codex","capabilities":{"managed_admission":false,"external_scoped_admission":true,"mcp_handshake":"verified_offline","native_adapter":"verified_offline","trusted_native":"explicit_opt_in_live_qualification_required"},"retired_profiles":["managed_native_readonly"]
-    },{
-        "id":"antigravity","capabilities":{"managed_admission":false,"external_scoped_admission":false,"mcp_handshake":"verified_offline","acp_adapter":"verified_offline"},"blocked_on":"native authentication (session/new -32000) and scoped tool dispatch"
-    },{
-        "id":"claude","capabilities":{"managed_admission":false,"external_scoped_admission":false,"mcp_handshake":"unverified","native_adapter":"verified_offline","trusted_native":"explicit_opt_in_live_qualification_required"},"blocked_on":"live qualification against installed Claude Code CLI"
-    }]})
+    ]})
 }

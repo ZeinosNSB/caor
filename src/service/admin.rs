@@ -180,6 +180,12 @@ pub fn doctor(state: Option<&Path>) -> Result<Value> {
             },
             "bun": tool_version("bun", "--version"),
         },
+        "agent_clis": {
+            "codex": tool_version("codex", "--version"),
+            "antigravity": tool_version("agy", "--version"),
+            "claude": tool_version("claude", "--version"),
+            "omp": tool_version("omp", "--version"),
+        },
         "database": db_report,
         "runtime": runtime_summary,
         "providers": crate::provider_catalog::discover()["providers"],

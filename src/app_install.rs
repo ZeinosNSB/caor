@@ -21,15 +21,8 @@ use serde_json::{Value, json};
 
 const OWNER_MARK: &str = ".caor-owned";
 const LAUNCHER_ID: &str = "caor-workspace-launcher";
-const USAGE: &str = "usage: caor app-install [--home DIR] [--app-bin PATH] [--source DIR] [--layout patch|full]\n       \
+const USAGE: &str = "usage: caor app-install [--home DIR] [--app-bin PATH] [--source DIR]\n       \
                      caor app-install --uninstall [--home DIR]";
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LayoutMode {
-    #[default]
-    Patch,
-    Full,
-}
 
 #[derive(Debug, Default)]
 pub struct Request {
@@ -38,7 +31,6 @@ pub struct Request {
     pub home: Option<PathBuf>,
     pub app_bin: Option<PathBuf>,
     pub source: Option<PathBuf>,
-    pub layout: LayoutMode,
 }
 
 pub fn run_cli(args: &[OsString]) -> Result<()> {
@@ -61,7 +53,7 @@ pub fn run_cli(args: &[OsString]) -> Result<()> {
     let caor_bin = std::env::current_exe()
         .and_then(|p| p.canonicalize())
         .context("cannot resolve current caor binary path")?;
-    let report = install(&home, &source, app_bin.as_deref(), &caor_bin, req.layout)?;
+    let report = install(&home, &source, app_bin.as_deref(), &caor_bin)?;
     println!(
         "caor: installed mods (gen {}) into {}",
         report.generation,
@@ -88,14 +80,6 @@ fn parse_args(args: &[OsString]) -> Result<Request> {
             "--home" => req.home = Some(PathBuf::from(next_os("--home")?)),
             "--app-bin" => req.app_bin = Some(PathBuf::from(next_os("--app-bin")?)),
             "--source" => req.source = Some(PathBuf::from(next_os("--source")?)),
-            "--layout" => {
-                let mode = next_os("--layout")?;
-                match mode.to_string_lossy().as_ref() {
-                    "patch" => req.layout = LayoutMode::Patch,
-                    "full" => req.layout = LayoutMode::Full,
-                    other => bail!("--layout must be patch or full, not {other}\n{USAGE}"),
-                }
-            }
             "-h" | "--help" => {
                 req.help = true;
                 return Ok(req);
@@ -488,7 +472,6 @@ pub fn install(
     source: &Path,
     app_bin: Option<&Path>,
     caor_bin: &Path,
-    layout_mode: LayoutMode,
 ) -> Result<InstallReport> {
     let _lock = acquire_lock(app_home)?;
     // Install only `caor-workspace` (place: "none", embeds `mods/caor/main.js` as `controller.js`).
@@ -515,40 +498,14 @@ pub fn install(
         0o600,
     )?;
 
-    let layout_patched = match layout_mode {
-        LayoutMode::Patch => patch_active_layout(app_home, source, app_bin)?,
-        LayoutMode::Full => install_full_layouts(app_home, source)?,
-    };
+    // Strictly additive: attach the status-row launcher to the user's active layout,
+    // never replace or overwrite their layout.
+    let layout_patched = patch_active_layout(app_home, app_bin)?;
 
     Ok(InstallReport {
         generation: staged_ws.stamp,
         layout_patched,
     })
-}
-
-fn install_full_layouts(app_home: &Path, source: &Path) -> Result<Option<PathBuf>> {
-    let layouts_dir = app_home.join("layouts");
-    ensure_real_dir(&layouts_dir)?;
-    let mut primary = None;
-    for name in ["caor-workspace.json", "caor.json"] {
-        let src = source.join("layouts").join(name);
-        if is_real_file(&src) {
-            let dst = layouts_dir.join(name);
-            atomic_write(&dst, &fs::read(&src)?, 0o644)?;
-            if name == "caor-workspace.json" {
-                primary = Some(dst);
-            }
-        }
-    }
-    let themes_dir = app_home.join("themes");
-    ensure_real_dir(&themes_dir)?;
-    for name in ["caor-day.json", "caor-night.json"] {
-        let src = source.join("themes").join(name);
-        if is_real_file(&src) {
-            atomic_write(&themes_dir.join(name), &fs::read(&src)?, 0o644)?;
-        }
-    }
-    Ok(primary)
 }
 
 fn is_safe_layout_name(name: &str) -> bool {
@@ -713,13 +670,9 @@ fn remove_legacy_caor_panel(node: &mut Value) -> bool {
     removed
 }
 
-fn patch_active_layout(
-    app_home: &Path,
-    source: &Path,
-    app_bin: Option<&Path>,
-) -> Result<Option<PathBuf>> {
+fn patch_active_layout(app_home: &Path, app_bin: Option<&Path>) -> Result<Option<PathBuf>> {
     let Some(layout_path) = find_active_layout(app_home, app_bin) else {
-        return install_full_layouts(app_home, source);
+        return Ok(None);
     };
     let raw = fs::read_to_string(&layout_path)?;
     let mut doc: Value = serde_json::from_str(&raw)
@@ -742,7 +695,7 @@ fn patch_active_layout(
     };
     ensure!(
         inserted,
-        "cannot patch layout {} (no status-row or root children); retry with --layout full",
+        "cannot add caor-workspace launcher to layout {} (no status-row or root children)",
         layout_path.display()
     );
     let formatted = serde_json::to_string_pretty(&doc)?;
@@ -835,7 +788,7 @@ mod tests {
         fs::write(&fake_bin, b"#!/bin/sh\n").unwrap();
 
         // First install
-        let r1 = install(&app_home, &src, None, &fake_bin, LayoutMode::Patch).unwrap();
+        let r1 = install(&app_home, &src, None, &fake_bin).unwrap();
         assert!(
             app_home
                 .join("mods/caor-workspace/gen")
@@ -847,7 +800,7 @@ mod tests {
         assert!(app_home.join("operator-bridge-binary").is_file());
 
         // Idempotent second install does not duplicate launcher block
-        let _r2 = install(&app_home, &src, None, &fake_bin, LayoutMode::Patch).unwrap();
+        let _r2 = install(&app_home, &src, None, &fake_bin).unwrap();
         let patched: Value =
             serde_json::from_str(&fs::read_to_string(&layout_path).unwrap()).unwrap();
         assert_eq!(patched["children"][0]["content"]["mod"], "herdr-nvim");
