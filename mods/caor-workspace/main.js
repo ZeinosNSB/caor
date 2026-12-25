@@ -939,6 +939,22 @@ export default class Workspace extends Orchestration {
     }
   }
 
+  async checkConnection() {
+    if (this.checkingConnection) return;
+    this.checkingConnection = true;
+    this.connectionFeedback = null;
+    try {
+      await this._refreshNow?.();
+      if (!Workspace.isFresh(this.snapshot)) {
+        const home = this.transportHome();
+        const ts = new Date().toTimeString().slice(0, 8);
+        this.connectionFeedback = `No live snapshot at ${home}/caor-projection.json (checked ${ts}). Start daemon: caor serve ~/.local/share/caor ${home}`;
+      }
+    } finally {
+      this.checkingConnection = false;
+    }
+  }
+
   async resolveFinding(findingId, status, resolutionNote = null) {
     const body = { finding_id: findingId, status };
     if (resolutionNote) body.resolution_note = resolutionNote;

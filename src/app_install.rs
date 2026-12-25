@@ -439,10 +439,19 @@ fn stage_mod_generation(
     })
 }
 
-/// Phase 2: atomically updates `mod.json` and flips `main.js` pointer.
+/// Phase 2: atomically updates `mod.json`, syncs `icons/` to mod root (referenced by `ui.js`),
+/// and flips `main.js` pointer.
 fn switch_mod_generation(staged: &StagedMod) -> Result<()> {
     let mod_json = fs::read(staged.gen_dir.join("mod.json"))?;
     atomic_write(&staged.mod_dir.join("mod.json"), &mod_json, 0o644)?;
+    let src_icons = staged.gen_dir.join("icons");
+    if is_real_dir(&src_icons) {
+        let dst_icons = staged.mod_dir.join("icons");
+        if is_real_dir(&dst_icons) {
+            fs::remove_dir_all(&dst_icons)?;
+        }
+        copy_tree(&src_icons, &dst_icons)?;
+    }
     let pointer = format!(
         "export * from \"./gen/{}/main.js\";\nexport {{ default }} from \"./gen/{}/main.js\";\n",
         staged.stamp, staged.stamp

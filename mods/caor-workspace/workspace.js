@@ -814,8 +814,14 @@ export function renderPage(host, width = 1100) {
         "Herdr is ready. CAOR needs an engine snapshot before you can create or manage objectives.", 14))
       .child(sectionRule())
       .child(column(5).child(kicker("CONNECTION DIRECTORY")).child(codeText(host.transportHome())))
-      .child(row().child(control("connection-refresh", "Check connection", () => host._refreshNow?.(),
-        { glyph: "plug", primary: true }))));
+      .child(row().child(control(
+        "connection-refresh",
+        host.checkingConnection ? "Checking..." : "Check connection",
+        () => host.checkConnection(),
+        { glyph: "plug", primary: true, disabled: Boolean(host.checkingConnection) }
+      )))
+      .when(Boolean(host.connectionFeedback), el =>
+        el.child(text(host.connectionFeedback, 12).text_color(t.muted))));
   } else {
     const notice = banners(host, s);
     if (notice) body.child(notice);
