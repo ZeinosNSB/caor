@@ -501,9 +501,19 @@ pub fn install(
         let _ = fs::remove_dir_all(&legacy_caor);
     }
 
+    let transport_dir = app_home.join("caor-app-local");
+    ensure_real_dir(&transport_dir)?;
+    fs::set_permissions(&transport_dir, fs::Permissions::from_mode(0o700))?;
+
+    let pin = format!("{}\n", caor_bin.display());
     atomic_write(
         &app_home.join("operator-bridge-binary"),
-        format!("{}\n", caor_bin.display()).as_bytes(),
+        pin.as_bytes(),
+        0o600,
+    )?;
+    atomic_write(
+        &transport_dir.join("operator-bridge-binary"),
+        pin.as_bytes(),
         0o600,
     )?;
 
@@ -603,6 +613,7 @@ fn launcher_block() -> Value {
             "mod": "caor-workspace",
             "props": {
                 "part": "owner",
+                "connection": "local",
                 "caor_added": true
             }
         }
