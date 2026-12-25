@@ -319,6 +319,19 @@ pub fn run(
         Ok(result)
     })();
     if child.try_wait()?.is_none() {
+        #[cfg(target_os = "macos")]
+        {
+            if let Ok(pid) = i32::try_from(child.id())
+                && pid > 1
+            {
+                // SAFETY: `child` is live and unreaped, and `seal_child_handles` called `setsid()`.
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                }
+            }
+            let _ = child.kill();
+        }
+        #[cfg(not(target_os = "macos"))]
         child.kill()?;
         let deadline = Instant::now() + Duration::from_secs(2);
         while child.try_wait()?.is_none() {
