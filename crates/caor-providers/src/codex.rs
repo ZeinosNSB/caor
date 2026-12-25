@@ -16,9 +16,11 @@ use super::worker_broker::WorkerBroker;
 use crate::provider_runs::Run;
 use caor_engine::engine::{Engine, FakeProvider};
 use caor_runtime::managed::{AfterProviderSpawn, OutputProcess};
+#[cfg(not(target_os = "macos"))]
+use caor_runtime::process::SANDBOX_HOME;
 use caor_runtime::process::{
-    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, LaunchBuilder, SANDBOX_HOME,
-    probe_version_with_env, resolve_executable,
+    DEFAULT_SANDBOX_PATH, ENV_AGENT_SOCK, ENV_GRANT_FILE, LaunchBuilder, probe_version_with_env,
+    resolve_executable,
 };
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);

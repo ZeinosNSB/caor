@@ -249,13 +249,19 @@ pub(super) struct RuntimeEnvironment {
 
 impl RuntimeEnvironment {
     fn capture(executed: bool) -> Self {
-        use std::os::unix::fs::MetadataExt;
-        use std::sync::{Mutex, OnceLock};
-        type ToolKey = (std::path::PathBuf, u64, u64, i64, i64, u64);
+        use std::sync::OnceLock;
         static LAUNCHER_DIGEST: OnceLock<String> = OnceLock::new();
         static WRAPPER_SOURCE_DIGEST: OnceLock<String> = OnceLock::new();
+        #[cfg(target_os = "linux")]
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(target_os = "linux")]
+        use std::sync::Mutex;
+        #[cfg(target_os = "linux")]
+        type ToolKey = (std::path::PathBuf, u64, u64, i64, i64, u64);
+        #[cfg(target_os = "linux")]
         static SANDBOX_DIGEST_CACHE: OnceLock<Mutex<Option<(ToolKey, String)>>> = OnceLock::new();
 
+        #[cfg(target_os = "linux")]
         fn digest_tool_cached(path: &Path) -> Option<String> {
             let meta = fs::metadata(path).ok()?;
             let key: ToolKey = (
